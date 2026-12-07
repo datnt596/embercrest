@@ -1,0 +1,1990 @@
+// EMBERCREST — Main Game Loop, Rendering Pipeline, Input & Progression Engine
+window.EC = window.EC || {};
+
+EC.Game = (function () {
+  const game = {
+    canvas: null,
+    ctx: null,
+    save: null,
+    world: null,
+    mode: 'title', // 'title' | 'frontier' | 'sector_arena' | 'quickclash'
+    paused: false,
+    player: null,
+    enemies: [],
+    projectiles: [],
+    turrets: [],
+    hazards: [],
+    effects: [],
+    telegraphs: [],
+    particles: [],
+    loot: [],
+    floatTexts: [],
+    activeBoss: null,
+    quickClash: null,
+    sectorArena: null,
+    overworldReturnPos: null,
+    nearbyInteract: null,
+    banner: null,
+    toastQueue: [],
+
+    // Camera & feel
+    camX: 0,
+    camY: 0,
+    shakeTime: 0,
+    shakeMag: 0,
+    hitstop: 0,
+    time: 0,
+    passiveTimer: 0,
+    saveTimer: 0,
+    activeSectorId: 'camp',
+    engagedSectorId: null, // Strictly null until player clicks ENTER AREA!
+    currentSectorName: 'Hearth Camp',
+
+    // Input state
+    keys: {},
+    mouse: { x: 0, y: 0, down: false, worldX: 0, worldY: 0, active: false },
+    touch: { moveX: 0, moveY: 0, attackHeld: false, active: false }
+  };
+
+  function init() {
+    game.canvas = document.getElementById('gameCanvas');
+    game.ctx = game.canvas.getContext('2d');
+    game.ctx.imageSmoothingEnabled = false;
+
+    EC.Sprites.init();
+
+    const loaded = EC.Storage.load();
+    game.hasExistingSave = !!loaded;
+    game.save = loaded || EC.createDefaultSave();
+    EC.Audio.init(game.save.settings);
+
+    // Load Frontier world in background so Title screen showcases a living Hearth Camp!
+    setupFrontier(true);
+    game.mode = 'title';
+
+    bindInputs();
+    handleResize();
+    window.addEventListener('resize', handleResize);
+
+    EC.UI.init(game);
+
+    let last = performance.now();
+    function loop(now) {
+      const rawDt = (now - last) / 1000;
+      last = now;
+      const dt = Math.min(0.05, Math.max(0.001, rawDt));
+      update(dt);
+      render();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  }
+
+  function handleResize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    game.viewW = w;
+    game.viewH = h;
+    game.canvas.width = Math.floor(w * dpr);
+    game.canvas.height = Math.floor(h * dpr);
+    game.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    game.ctx.imageSmoothingEnabled = false;
+  }
+
+  function setupFrontier(isTitlePreview = false, spawnPos = null) {
+    game.world = EC.World.createFrontierWorld(game.save);
+    game.quickClash = null;
+    game.sectorArena = null;
+    game.enemies = [];
+    game.projectiles = [];
+    game.turrets = [];
+    game.hazards = [];
+    game.effects = [];
+    game.telegraphs = [];
+    game.particles = [];
+    game.loot = [];
+    game.floatTexts = [];
+    game.activeBoss = null;
+
+    const sx = spawnPos ? spawnPos.x : game.world.campX;
+    const sy = spawnPos ? spawnPos.y : (game.world.campY + 62);
+    game.player = EC.Entities.createPlayer(sx, sy, game.save);
+    const sec = game.world.getSectorAt(sx, sy);
+    game.activeSectorId = sec.id;
+    game.engagedSectorId = null;
+    game.currentSectorName = sec.name;
+    // Overworld is 100% static with 0 enemies — combat happens inside isolated Sector Arenas
+    game.enemies = [];
+    game.camX = game.player.x;
+    game.camY = game.player.y;
+
+    if (!isTitlePreview) {
+      game.mode = 'frontier';
+      game.paused = false;
+      EC.Audio.setIntensity('calm');
+      if (!spawnPos) {
+        showBanner('HEARTH CAMP', 'Explore the valley & press ENTER ARENA inside any sector to battle.', '#ffd166');
+      }
+    }
+  }
+
+  function startFrontier() {
+    EC.Audio.unlock();
+    if (game.mode !== 'frontier') {
+      setupFrontier(false);
+    }
+    game.paused = false;
+    EC.UI.hideTitle();
+    EC.UI.hideSummary();
+  }
+
+  function startQuickClash(forcedModeId) {
+    EC.Audio.unlock();
+    EC.UI.hideTitle();
+    EC.UI.hideSummary();
+    EC.UI.closeModal();
+    game.paused = false;
+    EC.QuickClash.start(game, forcedModeId);
+  }
+
+  function returnToCamp() {
+    EC.UI.hideSummary();
+    EC.UI.closeModal();
+    setupFrontier(false);
+    EC.Storage.save(game.save);
+  }
+
+  function returnToTitleAndSave() {
+    EC.Storage.save(game.save);
+    game.hasExistingSave = true;
+    EC.UI.hideSummary();
+    EC.UI.closeModal();
+    setupFrontier(true);
+    game.mode = 'title';
+    EC.Audio.setIntensity('calm');
+    EC.UI.showTitle(game);
+  }
+
+  // --- INPUT BINDING ---
+  function bindInputs() {
+    window.addEventListener('keydown', (e) => {
+      if (game.mode === 'title') return;
+      const k = e.key.toLowerCase();
+      game.keys[k] = true;
+
+      if (k === 'escape') {
+        if (EC.UI.isModalOpen()) EC.UI.closeModal();
+        else EC.UI.openModal('settings');
+        return;
+      }
+      if (EC.UI.isModalOpen()) return;
+      if (game.paused) return;
+
+      if (k === ' ' || k === 'shift') {
+        e.preventDefault();
+        const mv = getMoveVector();
+        EC.Entities.performDash(game, mv.x, mv.y);
+      } else if (k === 'q' || k === '1') {
+        EC.Entities.performSkillQ(game);
+      } else if (k === 'e' || k === '2') {
+        EC.Entities.performSkillE(game);
+      } else if (k === 'r') {
+        EC.Entities.performEmberSurge(game);
+      } else if (k === 'j') {
+        EC.Entities.performPrimaryAttack(game);
+      } else if (k === 'f') {
+        handleInteract();
+      } else if (k === 'b' || k === 'tab') {
+        e.preventDefault();
+        EC.UI.openModal('camp');
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      game.keys[e.key.toLowerCase()] = false;
+    });
+
+    game.canvas.addEventListener('mousemove', (e) => {
+      const rect = game.canvas.getBoundingClientRect();
+      game.mouse.x = e.clientX - rect.left;
+      game.mouse.y = e.clientY - rect.top;
+      game.mouse.active = true;
+    });
+
+    game.canvas.addEventListener('mousedown', (e) => {
+      if (game.mode === 'title' || game.paused || EC.UI.isModalOpen()) return;
+      EC.Audio.unlock();
+      if (e.button === 0) {
+        game.mouse.down = true;
+        EC.Entities.performPrimaryAttack(game);
+      } else if (e.button === 2) {
+        const mv = getMoveVector();
+        EC.Entities.performDash(game, mv.x, mv.y);
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) game.mouse.down = false;
+    });
+
+    game.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  function getMoveVector() {
+    let x = 0, y = 0;
+    if (game.keys['w'] || game.keys['arrowup']) y -= 1;
+    if (game.keys['s'] || game.keys['arrowdown']) y += 1;
+    if (game.keys['a'] || game.keys['arrowleft']) x -= 1;
+    if (game.keys['d'] || game.keys['arrowright']) x += 1;
+    if (game.touch.active && (Math.abs(game.touch.moveX) > 0.05 || Math.abs(game.touch.moveY) > 0.05)) {
+      x = game.touch.moveX;
+      y = game.touch.moveY;
+    }
+    const len = Math.hypot(x, y);
+    if (len > 1) { x /= len; y /= len; }
+    return { x, y };
+  }
+
+  function handleInteract() {
+    if (game.nearbyInteract) {
+      const it = game.nearbyInteract;
+      if (it.type === 'building') {
+        EC.UI.openModal('camp', it.id);
+      } else if (it.type === 'chest') {
+        openRelicChest(it.chest);
+      } else if (it.type === 'hearth') {
+        EC.UI.openModal('camp');
+      }
+      return;
+    }
+    // If standing inside any sector on the static Overworld, [F] transitions into its isolated Battle Arena!
+    if (game.mode === 'frontier' && game.activeSectorId && game.activeSectorId !== 'camp') {
+      enterCurrentArea();
+      return;
+    }
+    EC.UI.openModal('camp');
+  }
+
+  function enterSectorArena(sectorId) {
+    const sec = EC.SECTORS.find(s => s.id === sectorId);
+    if (!sec) return;
+
+    EC.Audio.unlock();
+    EC.UI.hideSummary();
+    EC.UI.closeModal();
+    EC.UI.flashTransition();
+
+    // Remember exact overworld spot so leaving returns you cleanly right back!
+    if (game.mode === 'frontier' && game.player) {
+      game.overworldReturnPos = { x: game.player.x, y: game.player.y };
+    }
+
+    game.world = EC.World.createSectorArenaWorld(sec.id);
+    game.mode = 'sector_arena';
+    game.quickClash = null;
+    game.activeSectorId = sec.id;
+    game.engagedSectorId = sec.id;
+    game.currentSectorName = `${sec.name} Arena`;
+    game.enemies = [];
+    game.projectiles = [];
+    game.turrets = [];
+    game.hazards = [];
+    game.effects = [];
+    game.telegraphs = [];
+    game.particles = [];
+    game.loot = [];
+    game.floatTexts = [];
+    game.activeBoss = null;
+    game.paused = false;
+
+    const cx = game.world.campX;
+    const cy = game.world.campY;
+    game.player = EC.Entities.createPlayer(cx - 210, cy, game.save);
+    game.player.surge = 30;
+    game.camX = game.player.x;
+    game.camY = game.player.y;
+
+    game.sectorArena = {
+      sectorId: sec.id,
+      sector: sec,
+      stage: 1, // Stage 1: Rival Squad, Stage 2: Sector Rival Champion
+      stageDelay: 0,
+      finished: false,
+      won: false,
+      elapsed: 0,
+      kills: 0,
+      beaconClaimedNow: false,
+      totalWood: 0,
+      totalIron: 0,
+      totalShards: 0,
+      totalXp: 0
+    };
+
+    // Spawn Stage 1 Sector Squad across the isolated arena
+    const squad = sec.tier >= 3 ? ['rival', 'brute', 'striker', 'scout'] : ['rival', 'striker', 'scout'];
+    squad.forEach((kind, idx) => {
+      const ang = (Math.PI * 2 * idx) / squad.length - 0.6;
+      const ex = cx + 110 + Math.cos(ang) * 125;
+      const ey = cy + Math.sin(ang) * 125;
+      const e = EC.AI.createEnemy(kind, ex, ey, sec.tier, { sectorId: sec.id });
+      game.enemies.push(e);
+      game.effects.push({ type: 'ring', x: ex, y: ey, radius: 10, maxRadius: 48, color: sec.color, life: 0.35, maxLife: 0.35 });
+    });
+
+    EC.Audio.play('beacon');
+    EC.Audio.setIntensity('action');
+    showBanner(`${sec.name.toUpperCase()} ARENA`, 'Stage 1/2 — Defeat the Sector Rival Squad!', sec.color);
+  }
+
+  function enterCurrentArea() {
+    if (game.mode !== 'frontier') return;
+    if (!game.activeSectorId || game.activeSectorId === 'camp') return;
+    enterSectorArena(game.activeSectorId);
+  }
+
+  function leaveSectorArena(toCamp = false) {
+    EC.UI.hideSummary();
+    EC.UI.closeModal();
+    EC.UI.flashTransition();
+    const pos = toCamp ? null : game.overworldReturnPos;
+    setupFrontier(false, pos);
+    EC.Storage.save(game.save);
+  }
+
+  function exitCurrentArea() {
+    if (game.mode === 'sector_arena') {
+      leaveSectorArena(false);
+    }
+  }
+
+  // --- PROGRESSION, REWARDS & COMBAT HELPERS ---
+  function grantResources(wood, iron, shards) {
+    game.save.resources.wood += wood;
+    game.save.resources.iron += iron;
+    game.save.resources.shards += shards;
+  }
+
+  function grantXp(amount) {
+    const s = game.save;
+    s.xp += amount;
+    let leveled = false;
+    while (s.xp >= EC.xpForLevel(s.level)) {
+      s.xp -= EC.xpForLevel(s.level);
+      s.level++;
+      leveled = true;
+    }
+    if (leveled && game.player) {
+      EC.Entities.refreshPlayerStats(game.player, s, 0.5);
+      EC.Audio.play('victory');
+      game.effects.push({
+        type: 'ring', x: game.player.x, y: game.player.y,
+        radius: 14, maxRadius: 96, color: '#ffd166',
+        life: 0.45, maxLife: 0.45
+      });
+      addFloatText(game.player.x, game.player.y - 44, `★ WARDEN LV ${s.level}!`, '#ffd166', 17);
+    }
+  }
+
+  function triggerPassiveHarvestCycle(autoBank = false) {
+    const s = game.save;
+    const extLv = s.buildings.extractor || 0;
+    const conLv = s.buildings.condenser || 0;
+    let wood = [0, 12, 24, 38, 55][extLv];
+    let iron = [0, 8, 16, 28, 42][extLv];
+    let shards = [0, 6, 13, 22, 34][conLv];
+
+    for (const secId of s.claimedBeacons) {
+      const sec = EC.SECTORS.find(x => x.id === secId);
+      if (sec) {
+        wood += sec.passiveYield.wood;
+        iron += sec.passiveYield.iron;
+        shards += sec.passiveYield.shards;
+      }
+    }
+
+    if (wood + iron + shards === 0) return { wood: 0, iron: 0, shards: 0 };
+
+    if (autoBank) {
+      grantResources(wood, iron, shards);
+    } else {
+      s.pendingHarvest.wood = Math.min(240, s.pendingHarvest.wood + wood);
+      s.pendingHarvest.iron = Math.min(240, s.pendingHarvest.iron + iron);
+      s.pendingHarvest.shards = Math.min(180, s.pendingHarvest.shards + shards);
+    }
+    return { wood, iron, shards };
+  }
+
+  function collectPendingHarvest() {
+    const p = game.save.pendingHarvest;
+    if (p.wood + p.iron + p.shards <= 0) return;
+    grantResources(p.wood, p.iron, p.shards);
+    addFloatText(game.player.x, game.player.y - 36, `+${p.wood}🪵 +${p.iron}⚙️ +${p.shards}💎 SUPPLY`, '#ffd166', 14);
+    EC.Audio.play('pickup');
+    p.wood = 0; p.iron = 0; p.shards = 0;
+    EC.Storage.save(game.save);
+  }
+
+  function damageEnemy(e, rawAmount, opts = {}) {
+    if (e.dead) return;
+    const vulnMult = e.vulnTimer > 0 ? 1.3 : 1.0;
+    const dmg = Math.max(1, Math.round(rawAmount * vulnMult));
+    e.hp -= dmg;
+    e.hitFlash = 0.13;
+    if (opts.knockX || opts.knockY) {
+      const resist = e.isBoss ? 0.25 : (e.kind === 'brute' ? 0.45 : 1.0);
+      e.knockVx += (opts.knockX || 0) * resist;
+      e.knockVy += (opts.knockY || 0) * resist;
+    }
+    if (opts.stun && opts.stun > 0) {
+      e.stunTimer = Math.max(e.stunTimer, opts.stun * (e.isBoss ? 0.4 : 1.0));
+    }
+
+    if (game.quickClash) game.quickClash.damageDealt += dmg;
+
+    EC.Audio.play(opts.crit ? 'crit' : 'hit');
+    spawnParticles(e.x, e.y, opts.crit ? '#ffd166' : '#f8f9fa', opts.crit ? 8 : 5);
+    addFloatText(
+      e.x + (Math.random() - 0.5) * 14,
+      e.y - 20,
+      opts.label ? `${opts.label} ${dmg}` : `${dmg}${opts.crit ? '!' : ''}`,
+      opts.crit ? '#ffd166' : '#ffffff',
+      opts.crit ? 15 : 13
+    );
+
+    if (e.hp <= 0) {
+      e.hp = 0;
+      e.dead = true;
+      onEnemyKilled(e);
+    }
+  }
+
+  function onEnemyKilled(e) {
+    game.save.stats.kills = (game.save.stats.kills || 0) + 1;
+    if (game.quickClash) game.quickClash.kills++;
+
+    spawnParticles(e.x, e.y, e.color || '#ff595e', e.isBoss ? 24 : 11);
+    EC.Entities.addSurge(game.player, e.isBoss ? 50 : 12);
+
+    if (game.player.stats.killHeal > 0) {
+      game.player.hp = Math.min(game.player.maxHp, game.player.hp + game.player.stats.killHeal);
+    }
+
+    if (game.mode === 'frontier' || game.mode === 'sector_arena') {
+      grantXp(e.xp || 25);
+      if (game.sectorArena) {
+        game.sectorArena.kills++;
+        game.sectorArena.totalXp += (e.xp || 25);
+      }
+      // Drop tactile loot burst
+      const kinds = ['wood', 'iron', 'shards'];
+      const primary = e.tier >= 4 ? 'shards' : (e.tier >= 2 ? 'iron' : 'wood');
+      spawnLootBurst(e.x, e.y, primary, Math.round((5 + e.tier * 3) * game.player.stats.resourceMult));
+      if (e.kind === 'rival' || Math.random() < 0.45) {
+        spawnLootBurst(e.x, e.y, kinds[e.tier % 3], Math.round((4 + e.tier * 2) * game.player.stats.resourceMult));
+      }
+
+      if (e.isBoss && e.championId) {
+        onChampionDefeated(e);
+      }
+    }
+  }
+
+  function onChampionDefeated(e) {
+    const ch = EC.CHAMPIONS[e.championId];
+    const arena = game.world.arenas.find(a => a.championId === e.championId);
+    if (arena) {
+      arena.defeated = true;
+      arena.bossActive = false;
+    }
+    game.activeBoss = null;
+    EC.Audio.play('victory');
+    EC.Audio.setIntensity('calm');
+    game.hitstop = 0.085;
+    game.addShake(11);
+
+    const firstTime = !game.save.defeatedChampions.includes(ch.id);
+    if (firstTime) game.save.defeatedChampions.push(ch.id);
+
+    grantResources(ch.reward.wood, ch.reward.iron, ch.reward.shards);
+    grantXp(ch.reward.xp);
+    const passive = triggerPassiveHarvestCycle(true);
+    checkAchievements();
+    EC.Storage.save(game.save);
+
+    if (game.mode === 'sector_arena' && game.sectorArena) {
+      const sa = game.sectorArena;
+      sa.finished = true;
+      sa.won = true;
+      sa.totalWood += ch.reward.wood;
+      sa.totalIron += ch.reward.iron;
+      sa.totalShards += ch.reward.shards;
+      sa.totalXp += ch.reward.xp;
+      EC.UI.showSectorArenaSummary(game, {
+        won: true,
+        sector: sa.sector,
+        championName: ch.name,
+        durationSec: Math.round(sa.elapsed),
+        kills: sa.kills,
+        beaconClaimedNow: sa.beaconClaimedNow,
+        reward: { wood: sa.totalWood, iron: sa.totalIron, shards: sa.totalShards, xp: sa.totalXp },
+        passive
+      });
+    } else {
+      showBanner(`${ch.name} DEFEATED!`, `+${ch.reward.wood}🪵 +${ch.reward.iron}⚙️ +${ch.reward.shards}💎 +${ch.reward.xp} XP`, '#ffd166');
+    }
+  }
+
+  function openRelicChest(chest) {
+    if (chest.opened) return;
+    chest.opened = true;
+    const r = chest.relic;
+    if (!game.save.discoveredRelics.includes(r.id)) {
+      game.save.discoveredRelics.push(r.id);
+    }
+    // Auto-equip if there's an open slot!
+    const maxSlots = game.save.buildings.shrine || 1;
+    if (game.save.equippedRelics.length < maxSlots && !game.save.equippedRelics.includes(r.id)) {
+      game.save.equippedRelics.push(r.id);
+      EC.Entities.refreshPlayerStats(game.player, game.save, 0.15);
+    }
+    EC.Audio.play('relic');
+    spawnParticles(chest.x, chest.y, r.color, 18);
+    showBanner(`${r.icon} RELIC FOUND: ${r.name}`, r.desc, r.color);
+    checkAchievements();
+    EC.Storage.save(game.save);
+  }
+
+  function openSupplyDrop(sd, who) {
+    if (sd.opened) return;
+    sd.opened = true;
+    spawnParticles(sd.x, sd.y, '#4cc9f0', 18);
+    if (who === 'player') {
+      game.save.stats.supplyDropsClaimed = (game.save.stats.supplyDropsClaimed || 0) + 1;
+      const w = 28, ir = 26, sh = 20;
+      grantResources(w, ir, sh);
+      grantXp(95);
+      EC.Audio.play('beacon');
+      showBanner('📦 AETHER DROP SECURED!', `+${w}🪵 +${ir}⚙️ +${sh}💎 +95 XP`, '#4cc9f0');
+      EC.Storage.save(game.save);
+    } else {
+      addFloatText(sd.x, sd.y - 24, 'RIVAL TOOK DROP!', '#ff595e', 14);
+    }
+    game.world.supplyDrop = null;
+    game.world.supplyTimer = 65;
+  }
+
+  function onPlayerKO() {
+    if (game.mode === 'quickclash') {
+      EC.QuickClash.onPlayerKO(game);
+      return;
+    }
+    if (game.mode === 'sector_arena' && game.sectorArena) {
+      const sa = game.sectorArena;
+      sa.finished = true;
+      sa.won = false;
+      EC.Audio.play('ko');
+      EC.Audio.setIntensity('calm');
+      const consolation = { wood: 14, iron: 12, shards: 8, xp: 45 };
+      grantResources(consolation.wood, consolation.iron, consolation.shards);
+      grantXp(consolation.xp);
+      EC.Storage.save(game.save);
+      EC.UI.showSectorArenaSummary(game, {
+        won: false,
+        sector: sa.sector,
+        championName: EC.CHAMPIONS[sa.sector.championId].name,
+        durationSec: Math.round(sa.elapsed),
+        kills: sa.kills,
+        beaconClaimedNow: sa.beaconClaimedNow,
+        reward: {
+          wood: sa.totalWood + consolation.wood,
+          iron: sa.totalIron + consolation.iron,
+          shards: sa.totalShards + consolation.shards,
+          xp: sa.totalXp + consolation.xp
+        },
+        passive: { wood: 0, iron: 0, shards: 0 }
+      });
+      return;
+    }
+    // Fair recovery in Frontier Overworld
+    EC.Audio.play('ko');
+    game.player.hp = game.player.maxHp;
+    game.player.shield = 0;
+    game.player.x = game.world.campX;
+    game.player.y = game.world.campY + 58;
+    game.player.invulnTimer = 1.6;
+    syncActiveSector(true);
+    EC.Audio.setIntensity('calm');
+    showBanner('RECOVERED AT HEARTH CAMP', 'All loot, XP & upgrades kept safe.', '#ffd166');
+    EC.Storage.save(game.save);
+  }
+
+  function checkAchievements() {
+    const s = game.save;
+    const checks = {
+      first_beacon: s.claimedBeacons.length >= 1,
+      all_beacons: s.claimedBeacons.length >= 5,
+      dodge_master: (s.stats.perfectDodges || 0) >= 10,
+      first_champ: s.defeatedChampions.length >= 1,
+      all_champs: s.defeatedChampions.length >= 5,
+      architect: (s.stats.upgradesBuilt || 0) >= 6,
+      relic_hunter: s.discoveredRelics.length >= 4,
+      quick_winner: (s.stats.quickClashesWon || 0) >= 3
+    };
+    for (const ach of EC.ACHIEVEMENTS) {
+      if (!s.achievements.includes(ach.id) && checks[ach.id]) {
+        s.achievements.push(ach.id);
+        grantResources(ach.reward.wood, ach.reward.iron, ach.reward.shards);
+        EC.Audio.play('relic');
+        EC.UI.showToast(`${ach.icon} Achievement: ${ach.name}! (+${ach.reward.wood}🪵 +${ach.reward.iron}⚙️ +${ach.reward.shards}💎)`);
+      }
+    }
+  }
+
+  function spawnLootBurst(x, y, kind, totalAmt) {
+    const pieces = Math.min(4, Math.max(2, Math.ceil(totalAmt / 6)));
+    const each = Math.max(1, Math.round(totalAmt / pieces));
+    for (let i = 0; i < pieces; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 75 + Math.random() * 85;
+      game.loot.push({
+        kind,
+        amount: i === 0 ? Math.max(1, totalAmt - each * (pieces - 1)) : each,
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: 24
+      });
+    }
+  }
+
+  function spawnParticles(x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+      if (game.particles.length >= 180) game.particles.shift();
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 45 + Math.random() * 145;
+      game.particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        size: 3 + Math.floor(Math.random() * 3),
+        color,
+        life: 0.22 + Math.random() * 0.22,
+        maxLife: 0.44
+      });
+    }
+  }
+
+  function addFloatText(x, y, text, color = '#ffffff', size = 13) {
+    game.floatTexts.push({ x, y, text, color, size, life: 0.9, maxLife: 0.9 });
+  }
+
+  function addShake(mag) {
+    if (!game.save.settings.screenShake) return;
+    game.shakeMag = Math.max(game.shakeMag, mag);
+    game.shakeTime = Math.max(game.shakeTime, 0.16);
+  }
+
+  function showBanner(title, subtitle, color = '#ffd166') {
+    game.banner = { title, subtitle, color, life: 3.4, maxLife: 3.4 };
+  }
+
+  // --- UPDATE LOOP ---
+  function update(dt) {
+    game.time += dt;
+
+    if (game.mode === 'title') {
+      // Calm, static Hearth Camp backdrop on the Title screen
+      game.camX = game.world.campX;
+      game.camY = game.world.campY + 24;
+      return;
+    }
+
+    if (game.paused || EC.UI.isModalOpen()) return;
+    if (game.quickClash && game.quickClash.finished) return;
+    if (game.sectorArena && game.sectorArena.finished) return;
+
+    if (game.hitstop > 0) {
+      game.hitstop -= dt;
+      updateParticles(dt * 0.25);
+      return;
+    }
+
+    game.save.stats.playTimeSec = (game.save.stats.playTimeSec || 0) + dt;
+    if (game.shakeTime > 0) {
+      game.shakeTime -= dt;
+      if (game.shakeTime <= 0) game.shakeMag = 0;
+    }
+    if (game.banner) {
+      game.banner.life -= dt;
+      if (game.banner.life <= 0) game.banner = null;
+    }
+
+    // Periodic autosave & passive harvest
+    game.saveTimer += dt;
+    if (game.saveTimer >= 25) {
+      game.saveTimer = 0;
+      EC.Storage.save(game.save);
+    }
+    if (game.mode === 'frontier') {
+      game.passiveTimer += dt;
+      if (game.passiveTimer >= 45) {
+        game.passiveTimer = 0;
+        triggerPassiveHarvestCycle(false);
+      }
+    }
+
+    updatePlayer(dt);
+    EC.AI.updateEnemies(game, dt);
+    updateProjectiles(dt);
+    updateTurrets(dt);
+    updateHazards(dt);
+    updateLoot(dt);
+    updateEffects(dt);
+    updateParticles(dt);
+
+    if (game.mode === 'frontier') {
+      updateFrontierSystems(dt);
+    } else if (game.mode === 'sector_arena') {
+      updateSectorArena(dt);
+    } else if (game.mode === 'quickclash') {
+      EC.QuickClash.update(game, dt);
+    }
+
+    // Clean dead non-boss enemies periodically
+    if (game.enemies.length > 40) {
+      game.enemies = game.enemies.filter(e => !e.dead);
+    }
+
+    // Smooth camera follow
+    const lerp = 1 - Math.pow(0.0005, dt);
+    game.camX += (game.player.x - game.camX) * lerp;
+    game.camY += (game.player.y - game.camY) * lerp;
+
+    EC.UI.updateHUD(game);
+  }
+
+  function updatePlayer(dt) {
+    const p = game.player;
+    if (game.quickClash && game.quickClash.respawnTimer > 0) return;
+
+    if (p.atkCd > 0) p.atkCd -= dt;
+    if (p.comboResetTimer > 0) p.comboResetTimer -= dt;
+    if (p.dashCd > 0) p.dashCd -= dt;
+    if (p.cdQ > 0) p.cdQ -= dt;
+    if (p.cdE > 0) p.cdE -= dt;
+    if (p.invulnTimer > 0) p.invulnTimer -= dt;
+    if (p.hitFlash > 0) p.hitFlash -= dt;
+    if (p.parryWindow > 0) p.parryWindow -= dt;
+    if (p.shieldTimer > 0) {
+      p.shieldTimer -= dt;
+      if (p.shieldTimer <= 0) p.shield = 0;
+    }
+    if (p.overdriveTimer > 0) {
+      p.overdriveTimer -= dt;
+      if (Math.random() < dt * 16) {
+        spawnParticles(p.x + (Math.random() - 0.5) * 18, p.y + (Math.random() - 0.5) * 18, '#ff9f1c', 1);
+      }
+    }
+
+    const mv = getMoveVector();
+    const overdrive = p.overdriveTimer > 0;
+
+    if (p.dashTimer > 0) {
+      p.dashTimer -= dt;
+      EC.Entities.moveWithCollision(p, p.dashVx * dt, p.dashVy * dt, game.world);
+      p.afterimages.push({ x: p.x, y: p.y, facing: p.facing, life: 0.16 });
+      // Also trigger Perfect Dodge if dashing cleanly near an incoming enemy projectile!
+      if (!p.dodgeTriggeredThisDash) {
+        for (const pr of game.projectiles) {
+          if (pr.team === 'enemy' && Math.hypot(pr.x - p.x, pr.y - p.y) < 34) {
+            EC.Entities.triggerPerfectDodge(game);
+            break;
+          }
+        }
+      }
+    } else {
+      const spd = p.stats.speed * (overdrive ? 1.25 : 1.0);
+      EC.Entities.moveWithCollision(p, mv.x * spd * dt, mv.y * spd * dt, game.world);
+      if (Math.hypot(mv.x, mv.y) > 0.1) {
+        p.walkPhase += dt * 10;
+      }
+    }
+
+    for (let i = p.afterimages.length - 1; i >= 0; i--) {
+      p.afterimages[i].life -= dt;
+      if (p.afterimages[i].life <= 0) p.afterimages.splice(i, 1);
+    }
+
+    // Aim direction: mouse on desktop, smart AoV-style auto-aim on touch or pure keyboard
+    if (game.touch.active || !game.mouse.active) {
+      // Auto-aim toward nearest alive enemy within 290px, otherwise movement direction
+      let best = null, bestD = 290;
+      for (const e of game.enemies) {
+        if (e.dead) continue;
+        const d = Math.hypot(e.x - p.x, e.y - p.y);
+        if (d < bestD) { bestD = d; best = e; }
+      }
+      if (best) {
+        p.aimAngle = Math.atan2(best.y - p.y, best.x - p.x);
+      } else if (Math.hypot(mv.x, mv.y) > 0.15) {
+        p.aimAngle = Math.atan2(mv.y, mv.x);
+      }
+    } else {
+      const wx = game.camX - game.viewW / 2 + game.mouse.x;
+      const wy = game.camY - game.viewH / 2 + game.mouse.y;
+      game.mouse.worldX = wx;
+      game.mouse.worldY = wy;
+      p.aimAngle = Math.atan2(wy - p.y, wx - p.x);
+    }
+    p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
+
+    // Hold-to-combo smoothly
+    if ((game.mouse.down || game.touch.attackHeld || game.keys['j']) && p.atkCd <= 0) {
+      EC.Entities.performPrimaryAttack(game);
+    }
+  }
+
+  function updateSectorArena(dt) {
+    const sa = game.sectorArena;
+    if (!sa || sa.finished) return;
+    sa.elapsed += dt;
+
+    const alive = game.enemies.filter(e => !e.dead);
+    if (sa.stage === 1 && alive.length === 0) {
+      if (sa.stageDelay === 0) {
+        // Stage 1 cleared! Claim sector Beacon if not yet claimed
+        const sec = sa.sector;
+        if (!game.save.claimedBeacons.includes(sec.id)) {
+          game.save.claimedBeacons.push(sec.id);
+          sa.beaconClaimedNow = true;
+          grantResources(sec.captureReward.wood, sec.captureReward.iron, sec.captureReward.shards);
+          grantXp(sec.captureReward.xp);
+          sa.totalWood += sec.captureReward.wood;
+          sa.totalIron += sec.captureReward.iron;
+          sa.totalShards += sec.captureReward.shards;
+          sa.totalXp += sec.captureReward.xp;
+          checkAchievements();
+          EC.Storage.save(game.save);
+          EC.Audio.play('beacon');
+          showBanner(`${sec.name.toUpperCase()} BEACON CLAIMED!`, 'Champion approaching... (+35% HP restored)', '#ffd166');
+        } else {
+          EC.Audio.play('beacon');
+          showBanner('SQUAD CLEARED!', 'Champion approaching... (+35% HP restored)', sec.color);
+        }
+        game.player.hp = Math.min(game.player.maxHp, game.player.hp + Math.round(game.player.maxHp * 0.35));
+        EC.Entities.addSurge(game.player, 25);
+      }
+      sa.stageDelay += dt;
+      if (sa.stageDelay >= 1.7) {
+        sa.stage = 2;
+        const ch = EC.CHAMPIONS[sa.sector.championId];
+        const boss = EC.AI.createEnemy('champion', game.world.campX + 130, game.world.campY, sa.sector.tier, {
+          sectorId: sa.sector.id,
+          championId: ch.id
+        });
+        game.enemies.push(boss);
+        game.activeBoss = boss;
+        EC.Audio.play('boss_horn');
+        EC.Audio.setIntensity('boss');
+        showBanner(`CHAMPION: ${ch.name.toUpperCase()}`, ch.title, ch.color);
+        game.effects.push({
+          type: 'ring', x: boss.x, y: boss.y,
+          radius: 18, maxRadius: 120, color: ch.color,
+          life: 0.45, maxLife: 0.45
+        });
+      }
+    }
+  }
+
+  function syncActiveSector(silent = false) {
+    if (!game.world || game.world.mode !== 'frontier' || !game.player) return;
+    const sec = game.world.getSectorAt(game.player.x, game.player.y);
+    if (sec.id === game.activeSectorId) return;
+
+    game.activeSectorId = sec.id;
+    game.currentSectorName = sec.name;
+
+    if (sec.id === 'camp') {
+      EC.Audio.setIntensity('calm');
+    } else if (!silent) {
+      showBanner(sec.name, `${sec.subtitle} • Static Map — Click ENTER ARENA to battle`, sec.color);
+    }
+  }
+
+  function updateFrontierSystems(dt) {
+    const p = game.player;
+    const w = game.world;
+
+    // Area-based enemy activation: enemies only exist in the sector you have entered
+    syncActiveSector(false);
+
+    // Hearth Camp comfort aura: warm healing + auto-collect passive harvest!
+    const dCamp = Math.hypot(p.x - w.campX, p.y - w.campY);
+    if (dCamp < 250) {
+      if (p.hp < p.maxHp) {
+        p.hp = Math.min(p.maxHp, p.hp + 26 * dt);
+      }
+      collectPendingHarvest();
+      // Camp fire ember particles
+      if (Math.random() < dt * 7) {
+        spawnParticles(w.campX + (Math.random() - 0.5) * 14, w.campY - 6, '#ff9f1c', 1);
+      }
+    }
+
+    // Camp Watchtowers auto-fire at encroaching foes
+    for (const pad of w.buildingPads) {
+      if (pad.id !== 'watchtower_n' && pad.id !== 'watchtower_s') continue;
+      const lv = game.save.buildings[pad.id] || 0;
+      if (lv <= 0) continue;
+      if (pad.fireCd > 0) { pad.fireCd -= dt; continue; }
+      let target = null, bestD = 300;
+      for (const e of game.enemies) {
+        if (e.dead) continue;
+        const d = Math.hypot(e.x - pad.x, e.y - pad.y);
+        if (d < bestD) { bestD = d; target = e; }
+      }
+      if (target) {
+        pad.fireCd = lv >= 2 ? 0.55 : 0.8;
+        const ang = Math.atan2(target.y - pad.y, target.x - pad.x);
+        const dmg = [0, 18, 28, 38][lv];
+        const shots = lv >= 3 ? [-0.08, 0.08] : [0];
+        for (const off of shots) {
+          game.projectiles.push({
+            team: 'player', kind: 'turret_bolt',
+            x: pad.x, y: pad.y - 16,
+            vx: Math.cos(ang + off) * 480,
+            vy: Math.sin(ang + off) * 480,
+            angle: ang + off, radius: 7, damage: dmg,
+            color: '#06d6a0', life: 0.75
+          });
+        }
+        EC.Audio.play('turret_shot');
+      }
+    }
+
+    // Sector Beacons capture logic (only active when this sector is explicitly entered!)
+    let anyCombatNearby = false;
+    for (const b of w.beacons) {
+      b.pulse += dt * 3;
+      if (b.claimed) continue;
+      if (game.engagedSectorId !== b.sectorId) continue;
+      const pIn = Math.hypot(p.x - b.x, p.y - b.y) <= b.radius;
+      const enemiesIn = game.enemies.filter(e => !e.dead && Math.hypot(e.x - b.x, e.y - b.y) <= b.radius + 35);
+      b.contested = pIn && enemiesIn.length > 0;
+      if (pIn) {
+        anyCombatNearby = true;
+        if (!b.guardSpawned) {
+          b.guardSpawned = true;
+          EC.AI.spawnSquadNear(game, b.x, b.y, b.tier, b.sectorId, ['rival', 'scout']);
+          addFloatText(b.x, b.y - 45, 'RIVALS CONTESTING BEACON!', '#ff595e', 14);
+        }
+        if (!b.contested) {
+          b.progress = Math.min(100, b.progress + dt * 18);
+          if (b.progress >= 100) {
+            b.claimed = true;
+            if (!game.save.claimedBeacons.includes(b.sectorId)) {
+              game.save.claimedBeacons.push(b.sectorId);
+            }
+            const secDef = EC.SECTORS.find(s => s.id === b.sectorId);
+            grantResources(secDef.captureReward.wood, secDef.captureReward.iron, secDef.captureReward.shards);
+            grantXp(secDef.captureReward.xp);
+            triggerPassiveHarvestCycle(false);
+            EC.Audio.play('beacon');
+            game.addShake(7);
+            game.effects.push({ type: 'ring', x: b.x, y: b.y, radius: 20, maxRadius: 180, color: '#ffd166', life: 0.55, maxLife: 0.55 });
+            showBanner(`🚩 ${secDef.name} CLAIMED!`, `Champion awakened at Arena! +${secDef.captureReward.wood}🪵 +${secDef.captureReward.iron}⚙️ +${secDef.captureReward.shards}💎`, '#ffd166');
+            checkAchievements();
+            EC.Storage.save(game.save);
+          }
+        }
+      } else if (b.progress > 0 && b.progress < 100) {
+        b.progress = Math.max(0, b.progress - dt * 3);
+      }
+    }
+
+    // Champion Arenas trigger (only when this sector is explicitly entered!)
+    for (const a of w.arenas) {
+      if (a.defeated || a.bossActive) continue;
+      if (game.engagedSectorId !== a.sectorId) continue;
+      if (Math.hypot(p.x - a.x, p.y - a.y) < a.radius - 18) {
+        EC.AI.spawnChampion(game, a);
+      }
+    }
+
+    // Dynamic Contested Aether Supply Drops (only inside an explicitly entered sector!)
+    if (!w.supplyDrop) {
+      if (game.engagedSectorId && game.engagedSectorId !== 'camp') {
+        w.supplyTimer -= dt;
+        if (w.supplyTimer <= 0) {
+          const pick = EC.SECTORS.find(s => s.id === game.engagedSectorId);
+          if (pick) {
+            const T = EC.TILE_SIZE;
+            const sx = (pick.beacon.tx + 4) * T;
+            const sy = (pick.beacon.ty - 4) * T;
+            w.supplyDrop = { sectorId: pick.id, x: sx, y: sy, hp: 3, maxHp: 3, opened: false, hitFlash: 0, life: 55 };
+            const rival = EC.AI.createEnemy('rival', sx + 120, sy + 70, pick.tier, {
+              sectorId: pick.id,
+              targetObjective: w.supplyDrop
+            });
+            game.enemies.push(rival);
+            EC.UI.showToast(`Aether Drop landed in ${pick.name}!`);
+            EC.Audio.play('pickup');
+          }
+        }
+      }
+    } else {
+      const sd = w.supplyDrop;
+      sd.life -= dt;
+      if (sd.hitFlash > 0) sd.hitFlash -= dt;
+      // Rival raiding the supply drop if player doesn't stop them!
+      const rivalNear = game.enemies.some(e => !e.dead && e.kind === 'rival' && Math.hypot(e.x - sd.x, e.y - sd.y) < 48);
+      if (rivalNear) {
+        sd.rivalClaim = (sd.rivalClaim || 0) + dt * 22;
+        if (sd.rivalClaim >= 100) {
+          openSupplyDrop(sd, 'rival');
+        }
+      }
+      if (sd.life <= 0) {
+        w.supplyDrop = null;
+        w.supplyTimer = 60;
+      }
+    }
+
+    // Resource node respawn & animation
+    for (const n of w.resourceNodes) {
+      if (n.hitFlash > 0) n.hitFlash -= dt;
+      if (n.shake > 0) n.shake -= dt;
+      if (n.respawnTimer > 0) {
+        n.respawnTimer -= dt;
+        if (n.respawnTimer <= 0) n.hp = n.maxHp;
+      }
+    }
+
+    // Nearby interactive prompts (Building pads, Relic Chests, Hearth)
+    game.nearbyInteract = null;
+    for (const c of w.relicChests) {
+      if (!c.opened && Math.hypot(p.x - c.x, p.y - c.y) < 58) {
+        game.nearbyInteract = { type: 'chest', chest: c, label: `Press [F] Open Relic Chest (${c.relic.name})` };
+        break;
+      }
+    }
+    if (!game.nearbyInteract) {
+      for (const pad of w.buildingPads) {
+        if (Math.hypot(p.x - pad.x, p.y - pad.y) < 62) {
+          const lv = game.save.buildings[pad.id] || 0;
+          game.nearbyInteract = { type: 'building', id: pad.id, label: `Press [F] ${pad.def.name} (Lv ${lv}/${pad.def.maxLevel})` };
+          break;
+        }
+      }
+    }
+    if (!game.nearbyInteract && dCamp < 82) {
+      game.nearbyInteract = { type: 'hearth', label: 'Press [F] or [B] Open Camp, Forge & Loadout' };
+    }
+
+    // Adaptive music intensity
+    if (!game.activeBoss) {
+      const nearFoe = anyCombatNearby || game.enemies.some(e => !e.dead && Math.hypot(e.x - p.x, e.y - p.y) < 280);
+      EC.Audio.setIntensity(nearFoe ? 'action' : 'calm');
+    }
+  }
+
+  function updateProjectiles(dt) {
+    const p = game.player;
+    for (let i = game.projectiles.length - 1; i >= 0; i--) {
+      const pr = game.projectiles[i];
+      pr.life -= dt;
+      if (pr.kind === 'chakram') {
+        pr.spin = (pr.spin || 0) + dt * 22;
+        if (pr.returning) {
+          const ang = Math.atan2(p.y - pr.y, p.x - pr.x);
+          pr.vx = Math.cos(ang) * 520;
+          pr.vy = Math.sin(ang) * 520;
+          if (Math.hypot(p.x - pr.x, p.y - pr.y) < 26) {
+            game.projectiles.splice(i, 1);
+            continue;
+          }
+        }
+      }
+
+      pr.x += pr.vx * dt;
+      pr.y += pr.vy * dt;
+
+      if (pr.life <= 0 || (pr.kind !== 'chakram' && game.world.isSolidAt(pr.x, pr.y))) {
+        spawnParticles(pr.x, pr.y, pr.color, 4);
+        game.projectiles.splice(i, 1);
+        continue;
+      }
+
+      if (pr.team === 'player') {
+        let remove = false;
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          if (pr.hitIds && pr.hitIds.has(e.id)) continue;
+          if (pr.kind === 'chakram' && pr.lastHitId === e.id) continue;
+          if (Math.hypot(e.x - pr.x, e.y - pr.y) <= e.radius + pr.radius) {
+            if (pr.kind === 'lance') {
+              pr.hitIds.add(e.id);
+              const distTraveled = Math.hypot(pr.x - pr.startX, pr.y - pr.startY);
+              const tipper = distTraveled > 165;
+              damageEnemy(e, Math.round(pr.damage * (tipper ? 1.35 : 1.0)), {
+                crit: tipper,
+                stun: tipper ? 0.55 : 0.12,
+                knockX: Math.cos(pr.angle) * 140,
+                knockY: Math.sin(pr.angle) * 140,
+                label: tipper ? 'TIPPER!' : null
+              });
+              EC.Entities.addSurge(p, 7);
+              pr.pierce--;
+              if (pr.pierce <= 0) { remove = true; break; }
+            } else if (pr.kind === 'chakram') {
+              pr.lastHitId = e.id;
+              damageEnemy(e, pr.damage, { crit: Math.random() < p.stats.critChance });
+              EC.Entities.addSurge(p, 6);
+              if (pr.bouncesLeft > 0) {
+                pr.bouncesLeft--;
+                // Find next nearest target!
+                let next = null, bestD = 260;
+                for (const other of game.enemies) {
+                  if (other.dead || other.id === e.id) continue;
+                  const d = Math.hypot(other.x - pr.x, other.y - pr.y);
+                  if (d < bestD) { bestD = d; next = other; }
+                }
+                if (next) {
+                  const a = Math.atan2(next.y - pr.y, next.x - pr.x);
+                  pr.vx = Math.cos(a) * 490;
+                  pr.vy = Math.sin(a) * 490;
+                } else {
+                  pr.returning = true;
+                }
+              } else {
+                pr.returning = true;
+              }
+              break;
+            } else {
+              // Turret bolt
+              damageEnemy(e, pr.damage);
+              EC.Entities.addSurge(p, 3);
+              remove = true;
+              break;
+            }
+          }
+        }
+        if (remove) game.projectiles.splice(i, 1);
+      } else {
+        // Enemy projectile vs player
+        if (Math.hypot(p.x - pr.x, p.y - pr.y) <= p.radius + pr.radius) {
+          EC.Entities.damagePlayer(game, pr.damage, pr.x, pr.y);
+          game.projectiles.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  function updateTurrets(dt) {
+    for (let i = game.turrets.length - 1; i >= 0; i--) {
+      const t = game.turrets[i];
+      t.life -= dt;
+      if (t.hitFlash > 0) t.hitFlash -= dt;
+      if (t.life <= 0) {
+        spawnParticles(t.x, t.y, t.team === 'player' ? '#06d6a0' : '#ff9f1c', 8);
+        game.turrets.splice(i, 1);
+        continue;
+      }
+      t.fireCd -= dt;
+      if (t.fireCd > 0) continue;
+
+      if (t.team === 'player') {
+        let target = null, bestD = t.range;
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          const d = Math.hypot(e.x - t.x, e.y - t.y);
+          if (d < bestD) { bestD = d; target = e; }
+        }
+        if (target) {
+          t.fireCd = t.fireInterval;
+          t.angle = Math.atan2(target.y - t.y, target.x - t.x);
+          game.projectiles.push({
+            team: 'player', kind: 'turret_bolt',
+            x: t.x, y: t.y - 6,
+            vx: Math.cos(t.angle) * 510,
+            vy: Math.sin(t.angle) * 510,
+            angle: t.angle, radius: 6, damage: t.damage,
+            color: '#06d6a0', life: 0.7
+          });
+          EC.Audio.play('turret_shot');
+        }
+      } else {
+        const d = Math.hypot(game.player.x - t.x, game.player.y - t.y);
+        if (d < t.range) {
+          t.fireCd = t.fireInterval;
+          t.angle = Math.atan2(game.player.y - t.y, game.player.x - t.x);
+          game.projectiles.push({
+            team: 'enemy', kind: 'bolt',
+            x: t.x, y: t.y - 6,
+            vx: Math.cos(t.angle) * 320,
+            vy: Math.sin(t.angle) * 320,
+            angle: t.angle, radius: 7, damage: t.damage,
+            color: '#f77f00', life: 1.2
+          });
+          EC.Audio.play('turret_shot');
+        }
+      }
+    }
+  }
+
+  function updateHazards(dt) {
+    for (let i = game.hazards.length - 1; i >= 0; i--) {
+      const h = game.hazards[i];
+      h.life -= dt;
+      if (h.life <= 0) { game.hazards.splice(i, 1); continue; }
+      if (h.kind === 'snare') {
+        h.tickCd -= dt;
+        const doTick = h.tickCd <= 0;
+        if (doTick) h.tickCd = 0.55;
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          const dx = h.x - e.x;
+          const dy = h.y - e.y;
+          const d = Math.hypot(dx, dy);
+          if (d <= h.radius) {
+            e.slowTimer = Math.max(e.slowTimer, 0.4);
+            e.vulnTimer = Math.max(e.vulnTimer, 0.8);
+            if (d > 14) {
+              const pull = (e.isBoss ? 50 : 140) * dt;
+              EC.Entities.moveWithCollision(e, (dx / d) * pull, (dy / d) * pull, game.world);
+            }
+            if (doTick) damageEnemy(e, h.damage);
+          }
+        }
+      }
+    }
+  }
+
+  function updateLoot(dt) {
+    const p = game.player;
+    for (let i = game.loot.length - 1; i >= 0; i--) {
+      const l = game.loot[i];
+      l.life -= dt;
+      l.x += l.vx * dt;
+      l.y += l.vy * dt;
+      l.vx *= Math.pow(0.01, dt);
+      l.vy *= Math.pow(0.01, dt);
+
+      const dx = p.x - l.x;
+      const dy = p.y - l.y;
+      const d = Math.hypot(dx, dy);
+      if (d < p.stats.pickupRadius) {
+        l.x += (dx / Math.max(1, d)) * 340 * dt;
+        l.y += (dy / Math.max(1, d)) * 340 * dt;
+      }
+      if (d < 22) {
+        game.save.resources[l.kind] += l.amount;
+        const icon = l.kind === 'wood' ? '🪵' : (l.kind === 'iron' ? '⚙️' : '💎');
+        const col = l.kind === 'wood' ? '#95d5b2' : (l.kind === 'iron' ? '#dee2e6' : '#4cc9f0');
+        addFloatText(p.x, p.y - 24, `+${l.amount} ${icon}`, col, 12);
+        EC.Audio.play('pickup');
+        game.loot.splice(i, 1);
+      } else if (l.life <= 0) {
+        game.loot.splice(i, 1);
+      }
+    }
+  }
+
+  function updateEffects(dt) {
+    for (let i = game.effects.length - 1; i >= 0; i--) {
+      game.effects[i].life -= dt;
+      if (game.effects[i].life <= 0) game.effects.splice(i, 1);
+    }
+    for (let i = game.telegraphs.length - 1; i >= 0; i--) {
+      const t = game.telegraphs[i];
+      t.life -= dt;
+      if (t.owner && t.owner.dead) { game.telegraphs.splice(i, 1); continue; }
+      if (t.trackOwnerAngle && t.owner) {
+        t.x = t.owner.x;
+        t.y = t.owner.y;
+        t.angle = t.owner.windupAngle;
+      }
+      if (t.life <= 0) game.telegraphs.splice(i, 1);
+    }
+    for (let i = game.floatTexts.length - 1; i >= 0; i--) {
+      const ft = game.floatTexts[i];
+      ft.life -= dt;
+      ft.y -= 34 * dt;
+      if (ft.life <= 0) game.floatTexts.splice(i, 1);
+    }
+  }
+
+  function updateParticles(dt) {
+    for (let i = game.particles.length - 1; i >= 0; i--) {
+      const pt = game.particles[i];
+      pt.life -= dt;
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vx *= Math.pow(0.05, dt);
+      pt.vy *= Math.pow(0.05, dt);
+      if (pt.life <= 0) game.particles.splice(i, 1);
+    }
+  }
+
+  // --- LAYERED 2D PIXEL RENDERER ---
+  function render() {
+    const ctx = game.ctx;
+    const W = game.viewW;
+    const H = game.viewH;
+    ctx.fillStyle = '#12151f';
+    ctx.fillRect(0, 0, W, H);
+
+    const shakeX = game.shakeTime > 0 ? (Math.random() - 0.5) * 2 * game.shakeMag : 0;
+    const shakeY = game.shakeTime > 0 ? (Math.random() - 0.5) * 2 * game.shakeMag : 0;
+    const offX = Math.round(W / 2 - game.camX + shakeX);
+    const offY = Math.round(H / 2 - game.camY + shakeY);
+
+    ctx.save();
+    ctx.translate(offX, offY);
+
+    renderTiles(ctx, W, H);
+    renderGroundLandmarks(ctx);
+    renderTelegraphs(ctx);
+    renderHazards(ctx);
+    renderYSortedEntities(ctx);
+    renderProjectiles(ctx);
+    renderEffects(ctx);
+    renderParticles(ctx);
+    renderFloatTexts(ctx);
+
+    ctx.restore();
+
+    // Subtle objective compass edge-indicator in Frontier Mode
+    if (game.mode === 'frontier') {
+      renderCompassHints(ctx, W, H);
+    }
+  }
+
+  function renderTiles(ctx, W, H) {
+    const world = game.world;
+    if (world.staticChunks) {
+      const left = game.camX - W / 2 - 32;
+      const right = game.camX + W / 2 + 32;
+      const top = game.camY - H / 2 - 32;
+      const bottom = game.camY + H / 2 + 32;
+      for (const ch of world.staticChunks) {
+        if (ch.x + ch.w < left || ch.x > right || ch.y + ch.h < top || ch.y > bottom) continue;
+        ctx.drawImage(ch.canvas, ch.x, ch.y);
+      }
+      return;
+    }
+    const T = EC.TILE_SIZE;
+    const startX = Math.max(0, Math.floor((game.camX - W / 2) / T) - 1);
+    const endX = Math.min(world.width - 1, Math.ceil((game.camX + W / 2) / T) + 1);
+    const startY = Math.max(0, Math.floor((game.camY - H / 2) / T) - 1);
+    const endY = Math.min(world.height - 1, Math.ceil((game.camY + H / 2) / T) + 1);
+
+    for (let y = startY; y <= endY; y++) {
+      for (let x = startX; x <= endX; x++) {
+        const idx = y * world.width + x;
+        const img = EC.Sprites.getTile(world.tiles[idx], world.variants[idx]);
+        ctx.drawImage(img, x * T, y * T);
+      }
+    }
+  }
+
+  function renderGroundLandmarks(ctx) {
+    const w = game.world;
+
+    // 1. Hearth Camp central bonfire & warm light aura
+    if (w.mode === 'frontier') {
+      const grd = ctx.createRadialGradient(w.campX, w.campY, 12, w.campX, w.campY, 210);
+      grd.addColorStop(0, 'rgba(255, 165, 40, 0.24)');
+      grd.addColorStop(0.55, 'rgba(255, 120, 30, 0.08)');
+      grd.addColorStop(1, 'rgba(255, 120, 30, 0)');
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.arc(w.campX, w.campY, 210, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Camp Plaza outer banner ring
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.28)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.arc(w.campX, w.campY, 252, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Bonfire pit
+      ctx.fillStyle = '#3d342d';
+      ctx.beginPath(); ctx.arc(w.campX, w.campY, 22, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#7f4f24';
+      ctx.fillRect(w.campX - 12, w.campY - 4, 24, 8);
+      const flick = Math.sin(game.time * 14) * 3;
+      ctx.fillStyle = '#f77f00';
+      ctx.beginPath(); ctx.arc(w.campX, w.campY - 4, 12 + flick * 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath(); ctx.arc(w.campX, w.campY - 6, 7 + flick * 0.2, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 2. Road Lanterns (light up warmly as sectors are claimed!)
+    for (const l of w.lanterns) {
+      const lit = l.sectorId === 'clash' || game.save.claimedBeacons.includes(l.sectorId);
+      ctx.fillStyle = '#343a40';
+      ctx.fillRect(l.x - 3, l.y - 16, 6, 18);
+      ctx.fillStyle = lit ? '#ffd166' : '#5c677d';
+      ctx.fillRect(l.x - 5, l.y - 22, 10, 8);
+      if (lit) {
+        const lg = ctx.createRadialGradient(l.x, l.y - 18, 4, l.x, l.y - 18, 54);
+        lg.addColorStop(0, 'rgba(255, 209, 102, 0.28)');
+        lg.addColorStop(1, 'rgba(255, 209, 102, 0)');
+        ctx.fillStyle = lg;
+        ctx.beginPath(); ctx.arc(l.x, l.y - 18, 54, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // 3. Sector Beacons
+    for (const b of w.beacons) {
+      const col = b.claimed ? '#ffd166' : (b.contested ? '#ff595e' : b.color);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Progress fill ring
+      if (b.progress > 0 && !b.claimed) {
+        ctx.fillStyle = 'rgba(255, 209, 102, 0.16)';
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.arc(b.x, b.y, b.radius, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * b.progress) / 100);
+        ctx.closePath();
+        ctx.fill();
+      } else if (b.claimed) {
+        ctx.fillStyle = 'rgba(255, 209, 102, 0.09)';
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Beacon pillar crystal
+      ctx.fillStyle = '#2b2d42';
+      ctx.fillRect(b.x - 12, b.y - 10, 24, 16);
+      ctx.fillStyle = col;
+      const bob = Math.sin(b.pulse) * 3;
+      ctx.fillRect(b.x - 7, b.y - 32 + bob, 14, 20);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(b.x - 3, b.y - 28 + bob, 6, 8);
+
+      // Label
+      ctx.font = '700 10px "Silkscreen", monospace';
+      ctx.textAlign = 'center';
+      const statusTxt = b.claimed ? '★ CLAIMED' : 'ENTER ARENA [F]';
+      ctx.fillStyle = '#090b12';
+      ctx.fillText(statusTxt, b.x + 2, b.y + 28);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(statusTxt, b.x, b.y + 26);
+    }
+
+    // 4. Champion Arenas
+    for (const a of w.arenas) {
+      const ch = EC.CHAMPIONS[a.championId];
+      ctx.strokeStyle = a.defeated ? 'rgba(255,209,102,0.35)' : ch.color;
+      ctx.lineWidth = 4;
+      ctx.setLineDash([12, 6]);
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, a.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = '700 10px "Silkscreen", monospace';
+      ctx.textAlign = 'center';
+      const aTxt = a.defeated ? `${ch.name} (DEFEATED)` : `ARENA: ${ch.name}`;
+      ctx.fillStyle = '#090b12';
+      ctx.fillText(aTxt, a.x + 2, a.y - a.radius - 8);
+      ctx.fillStyle = a.defeated ? '#ffd166' : ch.accent;
+      ctx.fillText(aTxt, a.x, a.y - a.radius - 10);
+    }
+
+    // 5. Quick Clash Beacon & Power Orbs
+    if (game.quickClash) {
+      const qc = game.quickClash;
+      if (qc.beacon) {
+        const b = qc.beacon;
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 209, 102, 0.14)';
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.font = '700 10px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#090b12';
+        ctx.fillText('CAPTURE ZONE', b.x + 2, b.y - b.radius - 8);
+        ctx.fillStyle = '#ffd166';
+        ctx.fillText('CAPTURE ZONE', b.x, b.y - b.radius - 10);
+      }
+      for (const o of qc.orbs) {
+        const by = o.y + Math.sin(o.bob) * 4;
+        ctx.fillStyle = o.kind === 'heal' ? '#52b788' : '#ff9f1c';
+        ctx.beginPath(); ctx.arc(o.x, by, 12, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(o.kind === 'heal' ? '+' : '⚡', o.x, by + 4);
+      }
+    }
+
+    // 6. Camp Building Foundation Pads
+    for (const pad of w.buildingPads) {
+      const lv = game.save.buildings[pad.id] || 0;
+      ctx.fillStyle = lv > 0 ? 'rgba(255, 209, 102, 0.14)' : 'rgba(255, 255, 255, 0.08)';
+      ctx.strokeStyle = lv > 0 ? 'rgba(255, 209, 102, 0.5)' : 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.fillRect(pad.x - 32, pad.y - 24, 64, 48);
+      ctx.strokeRect(pad.x - 32, pad.y - 24, 64, 48);
+      if (lv === 0) {
+        ctx.font = '700 9px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        const pTxt = `+ ${pad.def.name.split(' ')[0].toUpperCase()}`;
+        ctx.fillStyle = '#090b12';
+        ctx.fillText(pTxt, pad.x + 1, pad.y + 5);
+        ctx.fillStyle = '#ffd166';
+        ctx.fillText(pTxt, pad.x, pad.y + 4);
+      }
+    }
+  }
+
+  function renderTelegraphs(ctx) {
+    for (const t of game.telegraphs) {
+      const progress = 1 - Math.max(0, t.life / t.maxLife);
+      ctx.save();
+      if (t.kind === 'circle') {
+        ctx.strokeStyle = t.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(t.x, t.y, t.radius, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = t.color;
+        ctx.globalAlpha = 0.22;
+        ctx.beginPath(); ctx.arc(t.x, t.y, t.radius * progress, 0, Math.PI * 2); ctx.fill();
+      } else if (t.kind === 'line') {
+        ctx.translate(t.x, t.y);
+        ctx.rotate(t.angle);
+        ctx.strokeStyle = t.color;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(0, -t.width / 2, t.length, t.width);
+        ctx.fillStyle = t.color;
+        ctx.globalAlpha = 0.25;
+        ctx.fillRect(0, -t.width / 2, t.length * progress, t.width);
+      }
+      ctx.restore();
+    }
+  }
+
+  function renderHazards(ctx) {
+    for (const h of game.hazards) {
+      if (h.kind === 'snare') {
+        ctx.save();
+        ctx.strokeStyle = '#c77dff';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = 'rgba(181, 23, 158, 0.22)';
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#f72585';
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, (h.radius * ((game.time * 2) % 1)), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  function renderYSortedEntities(ctx) {
+    const list = [];
+
+    // Resource Nodes
+    for (const n of game.world.resourceNodes) {
+      if (n.respawnTimer > 0) continue;
+      list.push({
+        y: n.y,
+        draw: () => {
+          const sp = EC.Sprites.get(`node_${n.kind}`);
+          const sx = n.shake > 0 ? Math.sin(game.time * 60) * 3 : 0;
+          ctx.fillStyle = 'rgba(0,0,0,0.28)';
+          ctx.beginPath(); ctx.ellipse(n.x, n.y + 12, 18, 8, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.drawImage(sp, Math.round(n.x - sp.width / 2 + sx), Math.round(n.y - sp.height + 16));
+        }
+      });
+    }
+
+    // Camp Buildings
+    for (const pad of game.world.buildingPads) {
+      const lv = game.save.buildings[pad.id] || 0;
+      if (lv <= 0) continue;
+      list.push({
+        y: pad.y + 6,
+        draw: () => {
+          const sp = EC.Sprites.get(`bld_${pad.id}`);
+          ctx.fillStyle = 'rgba(0,0,0,0.32)';
+          ctx.beginPath(); ctx.ellipse(pad.x, pad.y + 14, 28, 10, 0, 0, Math.PI * 2); ctx.fill();
+          if (sp) ctx.drawImage(sp, Math.round(pad.x - sp.width / 2), Math.round(pad.y - sp.height + 20));
+          ctx.font = '700 9px "Silkscreen", monospace';
+          ctx.textAlign = 'center';
+          const bTxt = `${pad.def.name} LV${lv}`;
+          ctx.fillStyle = '#090b12';
+          ctx.fillText(bTxt, pad.x + 1, pad.y + 31);
+          ctx.fillStyle = '#ffd166';
+          ctx.fillText(bTxt, pad.x, pad.y + 30);
+        }
+      });
+    }
+
+    // Relic Chests
+    for (const c of game.world.relicChests) {
+      if (c.opened) continue;
+      list.push({
+        y: c.y,
+        draw: () => {
+          const sp = EC.Sprites.get('chest');
+          const glow = Math.sin(game.time * 4) * 3;
+          ctx.strokeStyle = c.relic.color;
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(c.x, c.y, 20 + glow * 0.5, 0, Math.PI * 2); ctx.stroke();
+          ctx.drawImage(sp, Math.round(c.x - sp.width / 2), Math.round(c.y - sp.height / 2));
+        }
+      });
+    }
+
+    // Supply Drop & Quick Clash Crates
+    const crates = [];
+    if (game.world.supplyDrop && !game.world.supplyDrop.opened) crates.push(game.world.supplyDrop);
+    if (game.quickClash && game.quickClash.crates) {
+      for (const cr of game.quickClash.crates) if (!cr.opened) crates.push(cr);
+    }
+    for (const cr of crates) {
+      list.push({
+        y: cr.y,
+        draw: () => {
+          const sp = EC.Sprites.get('crate');
+          ctx.strokeStyle = '#4cc9f0';
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(cr.x, cr.y, 24, 0, Math.PI * 2); ctx.stroke();
+          ctx.drawImage(sp, Math.round(cr.x - sp.width / 2), Math.round(cr.y - sp.height / 2));
+          // HP pips
+          ctx.fillStyle = '#1b1e2b';
+          ctx.fillRect(cr.x - 16, cr.y - 24, 32, 5);
+          ctx.fillStyle = '#4cc9f0';
+          ctx.fillRect(cr.x - 15, cr.y - 23, 30 * (cr.hp / cr.maxHp), 3);
+        }
+      });
+    }
+
+    // Turrets
+    for (const t of game.turrets) {
+      list.push({
+        y: t.y,
+        draw: () => {
+          const sp = EC.Sprites.get(t.team === 'player' ? 'turret' : 'enemy_turret');
+          ctx.fillStyle = 'rgba(0,0,0,0.3)';
+          ctx.beginPath(); ctx.ellipse(t.x, t.y + 8, 13, 6, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.drawImage(sp, Math.round(t.x - sp.width / 2), Math.round(t.y - sp.height / 2 - 4));
+          // Life bar
+          ctx.fillStyle = 'rgba(0,0,0,0.6)';
+          ctx.fillRect(t.x - 14, t.y - 22, 28, 4);
+          ctx.fillStyle = t.team === 'player' ? '#06d6a0' : '#ff9f1c';
+          ctx.fillRect(t.x - 14, t.y - 22, 28 * Math.max(0, t.life / t.maxLife), 4);
+        }
+      });
+    }
+
+    // Loot Gems
+    for (const l of game.loot) {
+      list.push({
+        y: l.y,
+        draw: () => {
+          const bob = Math.sin(game.time * 7 + l.x) * 2.5;
+          ctx.fillStyle = l.kind === 'wood' ? '#52b788' : (l.kind === 'iron' ? '#ced4da' : '#4cc9f0');
+          ctx.fillRect(Math.round(l.x - 5), Math.round(l.y - 5 + bob), 10, 10);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(Math.round(l.x - 3), Math.round(l.y - 3 + bob), 4, 4);
+        }
+      });
+    }
+
+    // Enemies & Champions
+    for (const e of game.enemies) {
+      if (e.dead) continue;
+      list.push({
+        y: e.y,
+        draw: () => drawEnemy(ctx, e)
+      });
+    }
+
+    // Player Warden
+    if (game.player && !(game.quickClash && game.quickClash.respawnTimer > 0)) {
+      list.push({
+        y: game.player.y,
+        draw: () => drawPlayer(ctx, game.player)
+      });
+    }
+
+    list.sort((a, b) => a.y - b.y);
+    for (const item of list) item.draw();
+  }
+
+  function drawPlayer(ctx, p) {
+    // Dash afterimages
+    const baseSp = EC.Sprites.get('player_0');
+    for (const ai of p.afterimages) {
+      ctx.save();
+      ctx.globalAlpha = (ai.life / 0.16) * 0.4;
+      ctx.translate(Math.round(ai.x), Math.round(ai.y));
+      ctx.scale(ai.facing, 1);
+      ctx.drawImage(baseSp, -baseSp.width / 2, -baseSp.height / 2 - 4);
+      ctx.restore();
+    }
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.beginPath(); ctx.ellipse(p.x, p.y + 11, 13, 6, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Directional aim indicator pip (clean MOBA clarity!)
+    if (game.mode !== 'title') {
+      const ax = p.x + Math.cos(p.aimAngle) * 26;
+      const ay = p.y + Math.sin(p.aimAngle) * 26;
+      ctx.fillStyle = p.empoweredCounter ? '#ffd166' : '#4cc9f0';
+      ctx.beginPath(); ctx.arc(ax, ay, p.empoweredCounter ? 4.5 : 3, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Overdrive or Empowered aura
+    if (p.overdriveTimer > 0 || p.empoweredCounter) {
+      ctx.strokeStyle = p.overdriveTimer > 0 ? '#ff6b35' : '#ffd166';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 20 + Math.sin(game.time * 16) * 2, 0, Math.PI * 2); ctx.stroke();
+    }
+
+    // Sprite
+    const frame = Math.floor(p.walkPhase) % 2;
+    const sp = p.hitFlash > 0 ? EC.Sprites.get('player_flash') : EC.Sprites.get(`player_${frame}`);
+    ctx.save();
+    ctx.translate(Math.round(p.x), Math.round(p.y));
+    ctx.scale(p.facing, 1);
+    ctx.drawImage(sp, -sp.width / 2, -sp.height / 2 - 4);
+    ctx.restore();
+
+    // Kinetic Barrier ring
+    if (p.shield > 0) {
+      ctx.strokeStyle = p.parryWindow > 0 ? '#ffffff' : '#ffd166';
+      ctx.lineWidth = p.parryWindow > 0 ? 4 : 2.5;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 23, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
+  function drawEnemy(ctx, e) {
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.beginPath(); ctx.ellipse(e.x, e.y + e.radius - 2, e.radius, e.radius * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Pick sprite
+    let key = 'scout_0';
+    if (e.kind === 'scout') key = `scout_${Math.floor(e.walkPhase) % 2}`;
+    else if (e.kind === 'striker') key = 'striker_0';
+    else if (e.kind === 'brute') key = 'brute_0';
+    else if (e.kind === 'rival') key = 'rival_0';
+    else if (e.kind === 'champion') key = `champ_${e.championId}`;
+
+    const flashKey = e.kind === 'champion' ? `champ_${e.championId}_flash` : `${e.kind}_flash`;
+    const sp = e.hitFlash > 0 ? (EC.Sprites.get(flashKey) || EC.Sprites.get(key)) : EC.Sprites.get(key);
+
+    if (e.isBoss && e.phase2) {
+      ctx.strokeStyle = e.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 8 + Math.sin(game.time * 12) * 2, 0, Math.PI * 2); ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.translate(Math.round(e.x), Math.round(e.y));
+    ctx.scale(e.facing, 1);
+    ctx.drawImage(sp, -sp.width / 2, -sp.height / 2 - 4);
+    ctx.restore();
+
+    // Stun stars or Vulnerable mark
+    if (e.stunTimer > 0) {
+      ctx.font = '700 10px "Silkscreen", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#090b12';
+      ctx.fillText('STUN!', e.x + 1, e.y - e.radius - 15);
+      ctx.fillStyle = '#ffd166';
+      ctx.fillText('STUN!', e.x, e.y - e.radius - 16);
+    } else if (e.vulnTimer > 0) {
+      ctx.strokeStyle = '#ff4d6d';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 4, 0, Math.PI * 2); ctx.stroke();
+    }
+
+    // Mini HP bar above enemy
+    if (!e.isBoss) {
+      const bw = e.kind === 'rival' ? 36 : 28;
+      ctx.fillStyle = 'rgba(0,0,0,0.65)';
+      ctx.fillRect(e.x - bw / 2, e.y - e.radius - 12, bw, 5);
+      ctx.fillStyle = e.kind === 'rival' ? '#ff4d6d' : '#e63946';
+      ctx.fillRect(e.x - bw / 2 + 1, e.y - e.radius - 11, (bw - 2) * Math.max(0, e.hp / e.maxHp), 3);
+      if (e.kind === 'rival' && e.name) {
+        ctx.font = '700 9px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        const rTxt = `RIVAL ${e.name.toUpperCase()}`;
+        ctx.fillStyle = '#090b12';
+        ctx.fillText(rTxt, e.x + 1, e.y - e.radius - 15);
+        ctx.fillStyle = '#ffd166';
+        ctx.fillText(rTxt, e.x, e.y - e.radius - 16);
+      }
+    }
+  }
+
+  function renderProjectiles(ctx) {
+    for (const pr of game.projectiles) {
+      ctx.save();
+      ctx.translate(pr.x, pr.y);
+      if (pr.kind === 'lance') {
+        ctx.rotate(pr.angle);
+        ctx.fillStyle = '#4cc9f0';
+        ctx.fillRect(-20, -4, 34, 8);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-10, -2, 22, 4);
+      } else if (pr.kind === 'chakram') {
+        ctx.rotate(pr.spin || 0);
+        ctx.strokeStyle = '#c77dff';
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-13, -2, 26, 4);
+        ctx.fillRect(-2, -13, 4, 26);
+      } else {
+        ctx.fillStyle = pr.color;
+        ctx.beginPath(); ctx.arc(0, 0, pr.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(0, 0, pr.radius * 0.45, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function renderEffects(ctx) {
+    for (const ef of game.effects) {
+      const t = 1 - Math.max(0, ef.life / ef.maxLife);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - t);
+      if (ef.type === 'slash') {
+        ctx.strokeStyle = ef.color;
+        ctx.lineWidth = 9 * (1 - t * 0.5);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(ef.x, ef.y, ef.radius * (0.72 + t * 0.2), ef.angle - ef.arcHalf, ef.angle + ef.arcHalf);
+        ctx.stroke();
+      } else if (ef.type === 'ring') {
+        const r = ef.radius + (ef.maxRadius - ef.radius) * t;
+        ctx.strokeStyle = ef.color;
+        ctx.lineWidth = 4 * (1 - t * 0.6);
+        ctx.beginPath(); ctx.arc(ef.x, ef.y, r, 0, Math.PI * 2); ctx.stroke();
+      } else if (ef.type === 'beam') {
+        ctx.strokeStyle = ef.color;
+        ctx.lineWidth = ef.width * (1 - t);
+        ctx.beginPath(); ctx.moveTo(ef.x1, ef.y1); ctx.lineTo(ef.x2, ef.y2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function renderParticles(ctx) {
+    for (const pt of game.particles) {
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color;
+      ctx.fillRect(Math.round(pt.x - pt.size / 2), Math.round(pt.y - pt.size / 2), pt.size, pt.size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function renderFloatTexts(ctx) {
+    ctx.textAlign = 'center';
+    for (const ft of game.floatTexts) {
+      ctx.globalAlpha = Math.min(1, ft.life / 0.35);
+      const sz = Math.max(10, Math.round(ft.size * 0.88));
+      ctx.font = `700 ${sz}px "Silkscreen", monospace`;
+      ctx.fillStyle = '#090b12';
+      ctx.fillText(ft.text, Math.round(ft.x) + 2, Math.round(ft.y) + 2);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function renderCompassHints(ctx, W, H) {
+    // Point subtly to an active Supply Drop OR nearest unclaimed Beacon
+    const p = game.player;
+    let target = null, label = '', col = '#ffd166';
+    if (game.world.supplyDrop && !game.world.supplyDrop.opened) {
+      target = game.world.supplyDrop;
+      label = '📦 DROP';
+      col = '#4cc9f0';
+    } else {
+      let bestD = Infinity;
+      for (const b of game.world.beacons) {
+        if (b.claimed) continue;
+        const d = Math.hypot(b.x - p.x, b.y - p.y);
+        if (d < bestD) { bestD = d; target = b; label = `🚩 ${b.name.split(' ')[0]}`; col = b.color; }
+      }
+    }
+    if (!target) return;
+    const dx = target.x - game.camX;
+    const dy = target.y - game.camY;
+    if (Math.abs(dx) < W / 2 - 40 && Math.abs(dy) < H / 2 - 40) return;
+
+    const ang = Math.atan2(dy, dx);
+    const padX = W / 2 - 58;
+    const padY = H / 2 - 68;
+    const px = W / 2 + Math.cos(ang) * Math.min(padX, Math.abs(padY / (Math.sin(ang) || 0.001)));
+    const py = H / 2 + Math.sin(ang) * Math.min(padY, Math.abs(padX / (Math.cos(ang) || 0.001)));
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.fillStyle = 'rgba(18, 21, 31, 0.85)';
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.rotate(ang);
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(-5, -6); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    ctx.font = '700 9px "Silkscreen", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#090b12';
+    ctx.fillText(label, px + 1, py + 30);
+    ctx.fillStyle = col;
+    ctx.fillText(label, px, py + 29);
+  }
+
+  // Expose public actions on game object
+  game.init = init;
+  game.startFrontier = startFrontier;
+  game.startQuickClash = startQuickClash;
+  game.returnToCamp = returnToCamp;
+  game.returnToTitleAndSave = returnToTitleAndSave;
+  game.handleInteract = handleInteract;
+  game.enterSectorArena = enterSectorArena;
+  game.leaveSectorArena = leaveSectorArena;
+  game.enterCurrentArea = enterCurrentArea;
+  game.exitCurrentArea = exitCurrentArea;
+  game.damageEnemy = damageEnemy;
+  game.grantResources = grantResources;
+  game.grantXp = grantXp;
+  game.triggerPassiveHarvestCycle = triggerPassiveHarvestCycle;
+  game.spawnLootBurst = spawnLootBurst;
+  game.spawnParticles = spawnParticles;
+  game.addFloatText = addFloatText;
+  game.addShake = addShake;
+  game.showBanner = showBanner;
+  game.openSupplyDrop = openSupplyDrop;
+  game.onPlayerKO = onPlayerKO;
+  game.syncActiveSector = syncActiveSector;
+  game.checkAchievements = checkAchievements;
+
+  return game;
+})();
+
+window.addEventListener('DOMContentLoaded', () => {
+  if (window.EC && EC.Game) EC.Game.init();
+});
