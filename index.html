@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>EMBERCREST — Action Frontier</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- TITLE SCREEN (floats over live animated Hearth Camp) -->
+  <div id="titleOverlay">
+    <div class="title-card">
+      <div class="title-kicker">PIXEL ACTION FRONTIER</div>
+      <h1 class="title-logo">EMBERCREST</h1>
+      <p class="title-sub">
+        Reclaim five contested sectors, duel Rival Champions, and fortify your Hearth Camp.
+      </p>
+      <div id="titleSaveInfo" class="save-pill hidden"></div>
+      <div class="title-buttons">
+        <button id="btnPlayFrontier" class="btn-primary">PLAY FRONTIER</button>
+        <button id="btnTitleQuickClash" class="btn-quick">QUICK CLASH (2 MIN)</button>
+      </div>
+      <div class="title-controls">
+        <span><b>WASD</b> MOVE</span>
+        <span><b>LMB / J</b> COMBO</span>
+        <span><b>SPACE / RMB</b> DODGE</span>
+        <span><b>Q / E</b> SKILLS</span>
+        <span><b>R</b> SURGE</span>
+        <span><b>B / F</b> CAMP</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIVE IN-GAME HUD -->
+  <div id="hudLayer" class="hidden">
+    <!-- Top Left: Warden Stats & Resources -->
+    <div class="hud-top-left">
+      <div class="warden-row">
+        <span id="hudLevel" class="lv-badge">LV 1</span>
+        <span id="hudSector" class="sector-label">Hearth Camp</span>
+      </div>
+      <div class="hp-bar">
+        <div id="hudHpFill" style="width:100%"></div>
+        <div id="hudShieldFill" style="width:0%"></div>
+        <span id="hudHpText">135 / 135</span>
+      </div>
+      <div class="xp-bar"><div id="hudXpFill"></div></div>
+      <div class="res-row">
+        <span>🪵 <b id="resWood">30</b></span>
+        <span>⚙️ <b id="resIron">20</b></span>
+        <span>💎 <b id="resShards">10</b></span>
+      </div>
+      <div id="hudPendingBadge" class="pending-badge hidden"></div>
+    </div>
+
+    <!-- Top Center: Boss Bar / Quick Clash Scoreboard / Banners -->
+    <div class="hud-top-center">
+      <div id="bossBarWrap" class="boss-bar-wrap hidden">
+        <div class="boss-head">
+          <span id="bossName">Champion</span>
+          <span id="bossTitle">Title</span>
+        </div>
+        <div class="boss-track"><div id="bossHpFill" style="width:100%"></div></div>
+      </div>
+
+      <div id="qcBarWrap" class="qc-bar-wrap hidden">
+        <div class="qc-head">
+          <span id="qcModeTitle">⚡ Quick Clash</span>
+          <span id="qcTimer">2:00</span>
+        </div>
+        <div id="qcScoreText">YOU 0% vs RIVALS 0%</div>
+        <div class="qc-bars">
+          <div class="qc-track"><div id="qcBarPlayer" style="width:0%"></div></div>
+          <div class="qc-track"><div id="qcBarRival" style="width:0%"></div></div>
+        </div>
+      </div>
+
+      <div id="bannerBox" class="banner-box hidden">
+        <div id="bannerTitle"></div>
+        <div id="bannerSub"></div>
+      </div>
+    </div>
+
+    <!-- Top Right: Minimap & Utility Actions -->
+    <div class="hud-top-right">
+      <div class="minimap-wrap">
+        <canvas id="minimapCanvas" width="136" height="136"></canvas>
+      </div>
+      <div class="hud-quick-btns">
+        <button id="btnOpenCamp" class="btn-hud" title="Camp, Base & Combat Kit [B]">CAMP</button>
+        <button id="btnHudQuickClash" class="btn-hud accent" title="Jump into an instant 2-minute clash">CLASH</button>
+        <button id="btnOpenSettings" class="btn-hud" title="Settings & Save [Esc]">MENU</button>
+      </div>
+    </div>
+
+    <!-- Bottom Center: Enter Area / Interact Prompt & Desktop Skill Bar -->
+    <div class="hud-bottom">
+      <div class="bottom-prompts">
+        <button id="enterAreaBtn" class="enter-area-btn hidden"></button>
+        <button id="interactBtn" class="hidden"></button>
+      </div>
+      <div class="skill-bar">
+        <button id="btnSkillAtk" class="skill-slot" title="3-Hit Combo Strike (Left Click / J)">
+          <span class="skill-key">LMB</span>
+          <span class="skill-ico">⚔️</span>
+          <div id="comboDots" class="combo-dots"><span></span><span></span><span></span></div>
+        </button>
+        <button id="btnSkillDash" class="skill-slot" title="Dash / Perfect Dodge (Space / Right Click)">
+          <span class="skill-key">SPC</span>
+          <span class="skill-ico">💨</span>
+          <span class="skill-lbl">Dodge</span>
+          <div id="cdDash" class="cd-mask hidden"></div>
+        </button>
+        <button id="btnSkillQ" class="skill-slot" title="Offense Skill (Q)">
+          <span class="skill-key">Q</span>
+          <span id="qIcon" class="skill-ico">⚡</span>
+          <span id="qName" class="skill-lbl">Lance</span>
+          <div id="cdQ" class="cd-mask hidden"></div>
+        </button>
+        <button id="btnSkillE" class="skill-slot" title="Tactical Skill (E)">
+          <span class="skill-key">E</span>
+          <span id="eIcon" class="skill-ico">🛡️</span>
+          <span id="eName" class="skill-lbl">Barrier</span>
+          <div id="cdE" class="cd-mask hidden"></div>
+        </button>
+        <button id="btnSkillR" class="skill-slot ult" title="Ember Surge Ultimate (R)">
+          <div id="surgeFill"></div>
+          <span class="skill-key">R</span>
+          <span class="skill-ico">🔥</span>
+          <span id="surgeText" class="skill-lbl">0%</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MOBILE TOUCH CONTROLS -->
+  <div id="touchLayer" class="hidden">
+    <div id="stickBase" class="stick-base"><div id="stickKnob" class="stick-knob"></div></div>
+    <button id="touchEnterArea" class="t-enter hidden">ENTER AREA</button>
+    <button id="touchInteract" class="t-int hidden">Interact / Camp</button>
+    <div class="touch-arc">
+      <button id="touchAtk" class="t-btn t-atk">⚔️</button>
+      <button id="touchDash" class="t-btn t-dash">💨</button>
+      <button id="touchQ" class="t-btn t-q">⚡</button>
+      <button id="touchE" class="t-btn t-e">🛡️</button>
+      <button id="touchR" class="t-btn t-r">🔥</button>
+    </div>
+  </div>
+
+  <!-- CAMP / LOADOUT / RELICS / MASTERY / SETTINGS MODAL -->
+  <div id="modalBackdrop" class="hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2 id="modalTitle">Hearth Camp</h2>
+        <button id="btnCloseModal" class="btn-close">✕</button>
+      </div>
+      <div class="modal-tabs">
+        <button class="modal-tab active" data-tab="camp">BASE CAMP</button>
+        <button class="modal-tab" data-tab="loadout">COMBAT KIT</button>
+        <button class="modal-tab" data-tab="relics">RELICS</button>
+        <button class="modal-tab" data-tab="mastery">MASTERY</button>
+        <button class="modal-tab" data-tab="settings">SETTINGS</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- QUICK CLASH POST-MATCH SUMMARY -->
+  <div id="summaryOverlay" class="hidden">
+    <div id="summaryContent" class="summary-card"></div>
+  </div>
+
+  <!-- ACHIEVEMENT & EVENT TOASTS -->
+  <div id="toastContainer"></div>
+  <div id="screenFade"></div>
+
+  <!-- Zero-build Scripts (works both via file:// and localhost) -->
+  <script src="js/constants.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/quickclash.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
