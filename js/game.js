@@ -53,9 +53,9 @@ EC.Game = (function () {
 
     EC.Sprites.init();
 
-    const loaded = EC.Storage.load();
-    game.hasExistingSave = !!loaded;
-    game.save = loaded || EC.createDefaultSave();
+    const boot = EC.Storage.init();
+    game.hasExistingSave = boot.isExisting;
+    game.save = boot.save;
     EC.Audio.init(game.save.settings);
 
     // Load Frontier world in background so Title screen showcases a living Hearth Camp!
@@ -155,9 +155,11 @@ EC.Game = (function () {
     EC.Storage.save(game.save);
   }
 
-  function returnToTitleAndSave() {
-    EC.Storage.save(game.save);
-    game.hasExistingSave = true;
+  function returnToTitleAndSave(skipSave = false) {
+    if (!skipSave) {
+      EC.Storage.save(game.save);
+      game.hasExistingSave = true;
+    }
     EC.UI.hideSummary();
     EC.UI.closeModal();
     setupFrontier(true);
@@ -166,33 +168,115 @@ EC.Game = (function () {
     EC.UI.showTitle(game);
   }
 
+  function applyLoadedProfile(save, isExisting) {
+    game.save = save;
+    game.hasExistingSave = !!isExisting;
+    EC.Audio.updateSettings(game.save.settings);
+    EC.UI.hideSummary();
+    const wasTitle = game.mode === 'title';
+    setupFrontier(wasTitle);
+    if (wasTitle) {
+      game.mode = 'title';
+      EC.Audio.setIntensity('calm');
+      EC.UI.showTitle(game);
+    } else {
+      EC.UI.updateTouchVisibility();
+    }
+  }
+
+  function switchProfile(slotId) {
+    if (game.save && game.save.profileId === slotId) return { ok: true, unchanged: true };
+    if (game.save && (game.hasExistingSave || game.mode !== 'title')) {
+      EC.Storage.save(game.save);
+    }
+    const res = EC.Storage.switchProfile(slotId);
+    if (!res.ok) return res;
+    applyLoadedProfile(res.save, res.isExisting);
+    return res;
+  }
+
+  function createProfile(name, badge) {
+    if (game.save && (game.hasExistingSave || game.mode !== 'title')) {
+      EC.Storage.save(game.save);
+    }
+    const res = EC.Storage.createProfile(name, badge);
+    if (!res.ok) return res;
+    applyLoadedProfile(res.save, false);
+    return res;
+  }
+
+  function duplicateProfile(slotId) {
+    if (game.save && game.save.profileId === slotId) {
+      EC.Storage.save(game.save);
+    }
+    return EC.Storage.duplicateProfile(slotId);
+  }
+
+  function renameProfile(slotId, name, badge) {
+    const res = EC.Storage.renameProfile(slotId, name, badge);
+    if (!res.ok) return res;
+    if (game.save && game.save.profileId === slotId) {
+      game.save.profileName = res.name;
+      game.save.profileBadge = res.badge;
+      if (game.mode === 'title') EC.UI.showTitle(game);
+    }
+    return res;
+  }
+
+  function deleteProfile(slotId) {
+    const res = EC.Storage.deleteProfile(slotId);
+    if (!res.ok) return res;
+    if (res.activeChanged && res.save) {
+      applyLoadedProfile(res.save, res.isExisting);
+    }
+    return res;
+  }
+
+  function importProfile(rawInput, mode = 'new') {
+    if (mode === 'new' && game.save && (game.hasExistingSave || game.mode !== 'title')) {
+      EC.Storage.save(game.save);
+    }
+    const res = EC.Storage.importSave(rawInput, mode);
+    if (!res.ok) return res;
+    applyLoadedProfile(res.save, true);
+    return res;
+  }
+
   // --- INPUT BINDING ---
   function bindInputs() {
     window.addEventListener('keydown', (e) => {
-      if (game.mode === 'title') return;
       const k = e.key.toLowerCase();
-      game.keys[k] = true;
+      const activeTag = document.activeElement && document.activeElement.tagName;
+      const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
 
       if (k === 'escape') {
-        if (EC.UI.isModalOpen()) EC.UI.closeModal();
-        else EC.UI.openModal('settings');
+        if (EC.UI.isModalOpen()) {
+          EC.UI.closeModal();
+        } else if (game.mode !== 'title') {
+          EC.UI.openModal('settings');
+        }
         return;
       }
+      if (game.mode === 'title' || isTyping) return;
+      game.keys[k] = true;
+
       if (EC.UI.isModalOpen()) return;
       if (game.paused) return;
 
-      if (k === ' ' || k === 'shift') {
+      if (k === 'shift' || k === 'k') {
         e.preventDefault();
         const mv = getMoveVector();
         EC.Entities.performDash(game, mv.x, mv.y);
+      } else if (k === ' ' || k === 'j') {
+        e.preventDefault();
+        EC.Audio.unlock();
+        EC.Entities.performPrimaryAttack(game);
       } else if (k === 'q' || k === '1') {
         EC.Entities.performSkillQ(game);
       } else if (k === 'e' || k === '2') {
         EC.Entities.performSkillE(game);
       } else if (k === 'r') {
         EC.Entities.performEmberSurge(game);
-      } else if (k === 'j') {
-        EC.Entities.performPrimaryAttack(game);
       } else if (k === 'f') {
         handleInteract();
       } else if (k === 'b' || k === 'tab') {
@@ -839,8 +923,8 @@ EC.Game = (function () {
     }
     p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
 
-    // Hold-to-combo smoothly
-    if ((game.mouse.down || game.touch.attackHeld || game.keys['j']) && p.atkCd <= 0) {
+    // Hold-to-combo smoothly (Left Click, Space, J, or Touch)
+    if ((game.mouse.down || game.touch.attackHeld || game.keys[' '] || game.keys['j']) && p.atkCd <= 0) {
       EC.Entities.performPrimaryAttack(game);
     }
   }
@@ -1963,6 +2047,12 @@ EC.Game = (function () {
   game.startQuickClash = startQuickClash;
   game.returnToCamp = returnToCamp;
   game.returnToTitleAndSave = returnToTitleAndSave;
+  game.switchProfile = switchProfile;
+  game.createProfile = createProfile;
+  game.duplicateProfile = duplicateProfile;
+  game.renameProfile = renameProfile;
+  game.deleteProfile = deleteProfile;
+  game.importProfile = importProfile;
   game.handleInteract = handleInteract;
   game.enterSectorArena = enterSectorArena;
   game.leaveSectorArena = leaveSectorArena;

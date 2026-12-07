@@ -6,6 +6,10 @@ EC.UI = (function () {
   let modalOpen = false;
   let activeTab = 'camp';
   let confirmReset = false;
+  let editingSlotId = null;
+  let editingBadge = null;
+  let confirmDeleteSlotId = null;
+  let newProfileBadge = '🔥';
   let minimapCanvas = null;
   let minimapCtx = null;
   let minimapTick = 0;
@@ -15,13 +19,41 @@ EC.UI = (function () {
 
   function $(id) { return document.getElementById(id); }
 
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatPlayTime(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m`;
+    const h = Math.floor(m / 60);
+    return `${h}h ${m % 60}m`;
+  }
+
+  function formatLastPlayed(ts) {
+    if (!ts) return 'Never';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 60) return 'Just now';
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+    const d = new Date(ts);
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
   function init(game) {
     gameRef = game;
 
     // Collect key DOM elements
     [
-      'titleOverlay', 'titleSaveInfo', 'btnPlayFrontier', 'btnTitleQuickClash',
-      'hudLayer', 'hudLevel', 'hudXpFill', 'hudHpText', 'hudHpFill', 'hudShieldFill',
+      'titleOverlay', 'titleSaveInfo', 'btnPlayFrontier', 'btnTitleQuickClash', 'btnTitleProfiles',
+      'hudLayer', 'hudLevel', 'hudProfile', 'hudXpFill', 'hudHpText', 'hudHpFill', 'hudShieldFill',
       'resWood', 'resIron', 'resShards', 'hudSector', 'hudPendingBadge',
       'bossBarWrap', 'bossName', 'bossTitle', 'bossHpFill',
       'qcBarWrap', 'qcModeTitle', 'qcTimer', 'qcScoreText', 'qcBarPlayer', 'qcBarRival',
@@ -44,6 +76,12 @@ EC.UI = (function () {
     // Bind Title & HUD buttons
     el.btnPlayFrontier.onclick = () => { EC.Audio.play('ui'); game.startFrontier(); };
     el.btnTitleQuickClash.onclick = () => { EC.Audio.play('ui'); game.startQuickClash(); };
+    if (el.btnTitleProfiles) {
+      el.btnTitleProfiles.onclick = () => { EC.Audio.play('ui'); openModal('profiles'); };
+    }
+    if (el.hudProfile) {
+      el.hudProfile.onclick = () => { EC.Audio.play('ui'); openModal('profiles'); };
+    }
     el.btnOpenCamp.onclick = () => { EC.Audio.play('ui'); openModal('camp'); };
     el.btnHudQuickClash.onclick = () => {
       EC.Audio.play('ui');
@@ -71,6 +109,8 @@ EC.UI = (function () {
         EC.Audio.play('ui');
         activeTab = btn.dataset.tab;
         confirmReset = false;
+        editingSlotId = null;
+        confirmDeleteSlotId = null;
         renderModal();
       };
     });
@@ -90,13 +130,20 @@ EC.UI = (function () {
     el.touchLayer.classList.add('hidden');
 
     const s = game.save;
+    const slots = EC.Storage.getSlots();
+    if (el.btnTitleProfiles) {
+      el.btnTitleProfiles.textContent = `👤 PROFILES & SAVES (${slots.length}/${EC.MAX_PROFILE_SLOTS})`;
+    }
+
+    const nameTag = `${s.profileBadge || '🔥'} ${(s.profileName || 'Warden 1').toUpperCase()}`;
     if (game.hasExistingSave || s.stats.playTimeSec > 5) {
       el.btnPlayFrontier.textContent = 'CONTINUE FRONTIER';
-      el.titleSaveInfo.textContent = `LV ${s.level} • ${s.claimedBeacons.length}/5 BEACONS • ${s.defeatedChampions.length}/5 CHAMPIONS • ${s.discoveredRelics.length}/8 RELICS`;
+      el.titleSaveInfo.textContent = `${nameTag} • LV ${s.level} • ${s.claimedBeacons.length}/5 BEACONS • ${s.defeatedChampions.length}/5 CHAMPIONS • ${formatPlayTime(s.stats.playTimeSec)}`;
       el.titleSaveInfo.classList.remove('hidden');
     } else {
       el.btnPlayFrontier.textContent = 'PLAY FRONTIER';
-      el.titleSaveInfo.classList.add('hidden');
+      el.titleSaveInfo.textContent = `${nameTag} • NEW FRONTIER PROFILE`;
+      el.titleSaveInfo.classList.remove('hidden');
     }
   }
 
@@ -113,9 +160,13 @@ EC.UI = (function () {
   function isModalOpen() { return modalOpen; }
 
   function openModal(tab = 'camp') {
-    if (gameRef.mode === 'title') return;
+    const onTitle = gameRef.mode === 'title';
+    if (onTitle && tab !== 'profiles' && tab !== 'settings') return;
     activeTab = tab;
     confirmReset = false;
+    editingSlotId = null;
+    editingBadge = null;
+    confirmDeleteSlotId = null;
     modalOpen = true;
     el.modalBackdrop.classList.remove('hidden');
     renderModal();
@@ -124,6 +175,9 @@ EC.UI = (function () {
   function closeModal() {
     modalOpen = false;
     confirmReset = false;
+    editingSlotId = null;
+    editingBadge = null;
+    confirmDeleteSlotId = null;
     el.modalBackdrop.classList.add('hidden');
   }
 
@@ -143,8 +197,11 @@ EC.UI = (function () {
     const s = game.save;
     if (!p) return;
 
-    // Warden Level & XP
+    // Warden Level, Profile & XP
     el.hudLevel.textContent = `LV ${s.level}`;
+    if (el.hudProfile) {
+      el.hudProfile.textContent = `${s.profileBadge || '🔥'} ${s.profileName || 'Warden 1'}`;
+    }
     const xpNeed = EC.xpForLevel(s.level);
     el.hudXpFill.style.width = `${Math.min(100, (s.xp / xpNeed) * 100)}%`;
 
@@ -409,8 +466,12 @@ EC.UI = (function () {
     const g = gameRef;
     const s = g.save;
 
+    const onTitle = g.mode === 'title';
     document.querySelectorAll('.modal-tab').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.tab === activeTab);
+      const tab = btn.dataset.tab;
+      const hiddenOnTitle = onTitle && tab !== 'profiles' && tab !== 'settings';
+      btn.classList.toggle('hidden', hiddenOnTitle);
+      btn.classList.toggle('active', tab === activeTab);
     });
 
     const titles = {
@@ -418,6 +479,7 @@ EC.UI = (function () {
       loadout: 'COMBAT KIT // SKILLS & STATS',
       relics: 'ANCIENT RELIC SHRINE',
       mastery: 'FRONTIER MASTERY',
+      profiles: 'LOCAL PROFILES & SAVE SLOTS',
       settings: 'SETTINGS & SAVE'
     };
     el.modalTitle.textContent = titles[activeTab] || 'Embercrest';
@@ -561,6 +623,88 @@ EC.UI = (function () {
         </div>`;
       }
       html += '</div>';
+    } else if (activeTab === 'profiles') {
+      const slots = EC.Storage.getSlots();
+      const canAddMore = slots.length < EC.MAX_PROFILE_SLOTS;
+      html += `<div class="modal-res-strip">
+        <span>Active: <b>${escapeHtml(s.profileBadge || '🔥')} ${escapeHtml(s.profileName || 'Warden 1')}</b> (LV ${s.level})</span>
+        <span>Slots: <b>${slots.length} / ${EC.MAX_PROFILE_SLOTS}</b></span>
+        <button class="btn-mini" id="btnQuickSaveProfile">💾 Save Now</button>
+      </div>`;
+
+      html += '<div class="profile-grid">';
+      for (const slot of slots) {
+        const isEditing = editingSlotId === slot.id;
+        const isConfirmDel = confirmDeleteSlotId === slot.id;
+        const activeBadge = isEditing ? (editingBadge || slot.badge) : slot.badge;
+
+        html += `<div class="profile-card ${slot.isActive ? 'active' : ''}">
+          <div class="profile-card-head">
+            <span class="profile-badge">${escapeHtml(slot.badge)}</span>
+            <div class="profile-meta">
+              <div class="profile-name-row">
+                <span class="profile-name">${escapeHtml(slot.name)}</span>
+                ${slot.isActive ? '<span class="profile-active-tag">ACTIVE</span>' : ''}
+              </div>
+              <div class="profile-sub">LV ${slot.level} • ${slot.beacons}/5 Beacons • ${slot.champions}/5 Bosses • ${slot.relics}/8 Relics</div>
+              <div class="profile-time">⏱ ${formatPlayTime(slot.playTimeSec)} • Saved ${formatLastPlayed(slot.lastPlayedAt)}</div>
+            </div>
+          </div>`;
+
+        if (isEditing) {
+          html += `<div class="profile-edit-box">
+            <input type="text" id="inpEditProfileName" class="profile-input" maxlength="20" value="${escapeHtml(slot.name)}" placeholder="Profile name..." />
+            <div class="badge-picker" data-badge-target="edit">
+              ${EC.PROFILE_BADGES.map(b => `<button type="button" class="badge-opt ${b === activeBadge ? 'selected' : ''}" data-edit-badge="${b}">${b}</button>`).join('')}
+            </div>
+            <div class="profile-actions">
+              <button class="btn-card can" id="btnSaveEditProfile" data-slot-id="${slot.id}">✓ Save</button>
+              <button class="btn-card" id="btnCancelEditProfile">Cancel</button>
+            </div>
+          </div>`;
+        } else {
+          html += `<div class="profile-actions">
+            ${slot.isActive
+              ? `<button class="btn-card maxed" disabled>★ ACTIVE</button>`
+              : `<button class="btn-card can" data-switch-slot="${slot.id}">▶ LOAD</button>`}
+            <button class="btn-card" data-edit-slot="${slot.id}" title="Rename & change badge">✏️ EDIT</button>
+            <button class="btn-card" data-dup-slot="${slot.id}" ${canAddMore ? '' : 'disabled'} title="Clone profile as backup">📋 COPY</button>
+            <button class="btn-card ${isConfirmDel ? 'danger-confirm' : 'danger'}" data-del-slot="${slot.id}">
+              ${isConfirmDel ? '⚠️ CONFIRM' : '🗑️ DEL'}
+            </button>
+          </div>`;
+        }
+        html += '</div>';
+      }
+      html += '</div>';
+
+      if (canAddMore) {
+        html += `<div class="profile-panel">
+          <div class="section-heading" style="margin-top:0">CREATE NEW PROFILE</div>
+          <div class="profile-create-row">
+            <input type="text" id="inpNewProfileName" class="profile-input" maxlength="20" placeholder="New Warden name (e.g. EmberKnight)" />
+            <button class="btn-mini" id="btnCreateProfile">+ CREATE &amp; SWITCH</button>
+          </div>
+          <div class="badge-picker" data-badge-target="new">
+            ${EC.PROFILE_BADGES.map(b => `<button type="button" class="badge-opt ${b === newProfileBadge ? 'selected' : ''}" data-new-badge="${b}">${b}</button>`).join('')}
+          </div>
+        </div>`;
+      }
+
+      html += `<div class="profile-panel">
+        <div class="section-heading" style="margin-top:0">BACKUP &amp; TRANSFER (JSON / SAVE CODE)</div>
+        <div class="transfer-row">
+          <button class="btn-mini" id="btnExportJson">⬇️ Download .JSON Backup</button>
+          <button class="btn-mini" id="btnCopySaveCode">📋 Copy Save Code</button>
+          <button class="btn-mini" id="btnImportFileTrigger">📂 Import .JSON File</button>
+          <input type="file" id="inpImportFile" accept=".json,application/json" class="hidden" />
+        </div>
+        <textarea id="txtImportCode" class="profile-textarea" rows="3" placeholder="Paste an EC2:... save code or JSON backup here to restore or transfer a profile..."></textarea>
+        <div class="transfer-row">
+          <button class="btn-card ${canAddMore ? 'can' : ''}" id="btnImportAsNew" ${canAddMore ? '' : 'disabled'}>➕ Import as New Profile</button>
+          <button class="btn-card danger" id="btnImportOverwrite">♻️ Overwrite Active Profile</button>
+        </div>
+      </div>`;
     } else if (activeTab === 'settings') {
       const cfg = s.settings;
       html += `<div class="settings-panel">
@@ -590,11 +734,11 @@ EC.UI = (function () {
         </div>
         <div class="settings-actions">
           <button class="btn-primary" id="btnManualSave">💾 Save Progress Now</button>
-          <button class="btn-secondary" id="btnSaveAndTitle">🌙 Save & Return to Title</button>
-          <button class="btn-danger" id="btnResetSave">${confirmReset ? '⚠️ CLICK AGAIN TO CONFIRM RESET' : '🗑️ Reset Save Data'}</button>
+          ${onTitle ? '' : '<button class="btn-secondary" id="btnSaveAndTitle">🌙 Save &amp; Return to Title</button>'}
+          <button class="btn-danger" id="btnResetSave">${confirmReset ? '⚠️ CLICK AGAIN TO CONFIRM RESET' : `🗑️ Reset "${escapeHtml(s.profileName || 'Warden 1')}"`}</button>
         </div>
         <div class="controls-help">
-          <b>Controls:</b> WASD / Arrows to Move • Left-Click or J for 3-Hit Combo • Space / Right-Click for Perfect Dodge • Q & E for Skills • R for Ember Surge Ultimate • F to Interact • B for Camp & Kit
+          <b>Controls:</b> WASD / Arrows to Move • Left-Click, Space, or J for 3-Hit Combo • Shift, Right-Click, or K for Perfect Dodge • Q &amp; E for Skills • R for Ember Surge Ultimate • F to Interact • B for Camp &amp; Kit
         </div>
       </div>`;
     }
@@ -678,6 +822,203 @@ EC.UI = (function () {
       };
     });
 
+    // Profiles & Save Slots handlers
+    const btnQuickSaveProfile = $('btnQuickSaveProfile');
+    if (btnQuickSaveProfile) {
+      btnQuickSaveProfile.onclick = () => {
+        EC.Storage.save(s);
+        EC.Audio.play('pickup');
+        showToast(`💾 Saved "${s.profileName}"!`);
+        renderModal();
+      };
+    }
+
+    el.modalBody.querySelectorAll('[data-switch-slot]').forEach(btn => {
+      btn.onclick = () => {
+        const slotId = btn.dataset.switchSlot;
+        const res = g.switchProfile(slotId);
+        if (res.ok) {
+          EC.Audio.play('beacon');
+          showToast(`👤 Switched to ${g.save.profileBadge} ${g.save.profileName}`);
+          editingSlotId = null;
+          confirmDeleteSlotId = null;
+          renderModal();
+        } else {
+          showToast(`⚠️ ${res.error}`);
+        }
+      };
+    });
+
+    el.modalBody.querySelectorAll('[data-edit-slot]').forEach(btn => {
+      btn.onclick = () => {
+        const slotId = btn.dataset.editSlot;
+        const slot = EC.Storage.getSlots().find(x => x.id === slotId);
+        editingSlotId = slotId;
+        editingBadge = slot ? slot.badge : '🔥';
+        confirmDeleteSlotId = null;
+        EC.Audio.play('ui');
+        renderModal();
+        const inp = $('inpEditProfileName');
+        if (inp) { inp.focus(); inp.select(); }
+      };
+    });
+
+    el.modalBody.querySelectorAll('[data-edit-badge]').forEach(btn => {
+      btn.onclick = () => {
+        editingBadge = btn.dataset.editBadge;
+        el.modalBody.querySelectorAll('[data-edit-badge]').forEach(b => b.classList.toggle('selected', b.dataset.editBadge === editingBadge));
+      };
+    });
+
+    const btnSaveEdit = $('btnSaveEditProfile');
+    if (btnSaveEdit) {
+      btnSaveEdit.onclick = () => {
+        const slotId = btnSaveEdit.dataset.slotId;
+        const name = ($('inpEditProfileName') && $('inpEditProfileName').value) || '';
+        const res = g.renameProfile(slotId, name, editingBadge);
+        if (res.ok) {
+          EC.Audio.play('pickup');
+          showToast(`✏️ Updated profile to ${res.badge} ${res.name}`);
+        }
+        editingSlotId = null;
+        editingBadge = null;
+        renderModal();
+      };
+    }
+    const btnCancelEdit = $('btnCancelEditProfile');
+    if (btnCancelEdit) {
+      btnCancelEdit.onclick = () => {
+        editingSlotId = null;
+        editingBadge = null;
+        renderModal();
+      };
+    }
+
+    el.modalBody.querySelectorAll('[data-dup-slot]').forEach(btn => {
+      btn.onclick = () => {
+        const res = g.duplicateProfile(btn.dataset.dupSlot);
+        if (res.ok) {
+          EC.Audio.play('build');
+          showToast(`📋 Created backup "${res.save.profileName}"`);
+          if (g.mode === 'title') showTitle(g);
+          renderModal();
+        } else {
+          showToast(`⚠️ ${res.error}`);
+        }
+      };
+    });
+
+    el.modalBody.querySelectorAll('[data-del-slot]').forEach(btn => {
+      btn.onclick = () => {
+        const slotId = btn.dataset.delSlot;
+        if (confirmDeleteSlotId !== slotId) {
+          confirmDeleteSlotId = slotId;
+          EC.Audio.play('ui');
+          renderModal();
+          return;
+        }
+        const res = g.deleteProfile(slotId);
+        confirmDeleteSlotId = null;
+        if (res.ok) {
+          EC.Audio.play('ui');
+          showToast('🗑️ Profile deleted.');
+          if (g.mode === 'title') showTitle(g);
+          renderModal();
+        }
+      };
+    });
+
+    el.modalBody.querySelectorAll('[data-new-badge]').forEach(btn => {
+      btn.onclick = () => {
+        newProfileBadge = btn.dataset.newBadge;
+        el.modalBody.querySelectorAll('[data-new-badge]').forEach(b => b.classList.toggle('selected', b.dataset.newBadge === newProfileBadge));
+      };
+    });
+
+    const btnCreateProfile = $('btnCreateProfile');
+    if (btnCreateProfile) {
+      btnCreateProfile.onclick = () => {
+        const name = ($('inpNewProfileName') && $('inpNewProfileName').value) || '';
+        const res = g.createProfile(name, newProfileBadge);
+        if (res.ok) {
+          EC.Audio.play('beacon');
+          showToast(`✨ Created profile ${res.save.profileBadge} ${res.save.profileName}`);
+          renderModal();
+        } else {
+          showToast(`⚠️ ${res.error}`);
+        }
+      };
+    }
+
+    const btnExportJson = $('btnExportJson');
+    if (btnExportJson) {
+      btnExportJson.onclick = () => {
+        const exp = EC.Storage.exportSave(s.profileId, s);
+        const blob = new Blob([exp.json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = exp.filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        EC.Audio.play('pickup');
+        showToast(`⬇️ Downloaded ${exp.filename}`);
+      };
+    }
+
+    const btnCopySaveCode = $('btnCopySaveCode');
+    if (btnCopySaveCode) {
+      btnCopySaveCode.onclick = async () => {
+        const exp = EC.Storage.exportSave(s.profileId, s);
+        try {
+          await navigator.clipboard.writeText(exp.code);
+          EC.Audio.play('pickup');
+          showToast('📋 Save code copied to clipboard!');
+        } catch (err) {
+          const box = $('txtImportCode');
+          if (box) {
+            box.value = exp.code;
+            box.focus();
+            box.select();
+          }
+          showToast('📋 Save code placed in box — press Ctrl+C to copy.');
+        }
+      };
+    }
+
+    const btnImportFileTrigger = $('btnImportFileTrigger');
+    const inpImportFile = $('inpImportFile');
+    if (btnImportFileTrigger && inpImportFile) {
+      btnImportFileTrigger.onclick = () => inpImportFile.click();
+      inpImportFile.onchange = (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const box = $('txtImportCode');
+          if (box) box.value = String(reader.result || '');
+          showToast(`📂 Loaded ${file.name} — choose Import as New or Overwrite.`);
+        };
+        reader.readAsText(file);
+      };
+    }
+
+    const handleImport = (mode) => {
+      const raw = ($('txtImportCode') && $('txtImportCode').value) || '';
+      const res = g.importProfile(raw, mode);
+      if (res.ok) {
+        EC.Audio.play('beacon');
+        showToast(`✓ Imported ${res.save.profileBadge} ${res.save.profileName} (LV ${res.save.level})!`);
+        renderModal();
+      } else {
+        showToast(`⚠️ ${res.error}`);
+      }
+    };
+    if ($('btnImportAsNew')) $('btnImportAsNew').onclick = () => handleImport('new');
+    if ($('btnImportOverwrite')) $('btnImportOverwrite').onclick = () => handleImport('overwrite');
+
     // Settings inputs
     const rngMaster = $('rngMaster');
     if (rngMaster) {
@@ -719,22 +1060,28 @@ EC.UI = (function () {
         EC.Audio.play('pickup');
         showToast('💾 Progress saved safely!');
       };
-      $('btnSaveAndTitle').onclick = () => {
-        EC.Audio.play('ui');
-        g.returnToTitleAndSave();
-      };
+      if ($('btnSaveAndTitle')) {
+        $('btnSaveAndTitle').onclick = () => {
+          EC.Audio.play('ui');
+          g.returnToTitleAndSave();
+        };
+      }
       $('btnResetSave').onclick = () => {
         if (!confirmReset) {
           confirmReset = true;
           renderModal();
           return;
         }
-        g.save = EC.Storage.reset();
+        g.save = EC.Storage.reset(s.profileId);
         g.hasExistingSave = false;
         EC.Audio.updateSettings(g.save.settings);
         closeModal();
-        g.returnToTitleAndSave();
-        showToast('Save data reset.');
+        if (g.mode === 'title') {
+          showTitle(g);
+        } else {
+          g.returnToTitleAndSave(true);
+        }
+        showToast(`Reset "${g.save.profileName}" save data.`);
       };
     }
   }
@@ -922,6 +1269,7 @@ EC.UI = (function () {
     openModal,
     closeModal,
     updateHUD,
+    updateTouchVisibility,
     showToast,
     flashTransition,
     showSectorArenaSummary,

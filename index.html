@@ -24,11 +24,12 @@
       <div class="title-buttons">
         <button id="btnPlayFrontier" class="btn-primary">PLAY FRONTIER</button>
         <button id="btnTitleQuickClash" class="btn-quick">QUICK CLASH (2 MIN)</button>
+        <button id="btnTitleProfiles" class="btn-secondary">👤 PROFILES &amp; SAVES</button>
       </div>
       <div class="title-controls">
         <span><b>WASD</b> MOVE</span>
-        <span><b>LMB / J</b> COMBO</span>
-        <span><b>SPACE / RMB</b> DODGE</span>
+        <span><b>LMB / SPACE</b> HIT</span>
+        <span><b>SHIFT / RMB</b> DODGE</span>
         <span><b>Q / E</b> SKILLS</span>
         <span><b>R</b> SURGE</span>
         <span><b>B / F</b> CAMP</span>
@@ -42,6 +43,7 @@
     <div class="hud-top-left">
       <div class="warden-row">
         <span id="hudLevel" class="lv-badge">LV 1</span>
+        <button id="hudProfile" class="profile-chip" title="Switch Profile / Manage Saves">🔥 Warden 1</button>
         <span id="hudSector" class="sector-label">Hearth Camp</span>
       </div>
       <div class="hp-bar">
@@ -105,13 +107,13 @@
         <button id="interactBtn" class="hidden"></button>
       </div>
       <div class="skill-bar">
-        <button id="btnSkillAtk" class="skill-slot" title="3-Hit Combo Strike (Left Click / J)">
-          <span class="skill-key">LMB</span>
+        <button id="btnSkillAtk" class="skill-slot" title="3-Hit Combo Strike (Left Click / Space / J)">
+          <span class="skill-key">SPC</span>
           <span class="skill-ico">⚔️</span>
           <div id="comboDots" class="combo-dots"><span></span><span></span><span></span></div>
         </button>
-        <button id="btnSkillDash" class="skill-slot" title="Dash / Perfect Dodge (Space / Right Click)">
-          <span class="skill-key">SPC</span>
+        <button id="btnSkillDash" class="skill-slot" title="Dash / Perfect Dodge (Shift / Right Click / K)">
+          <span class="skill-key">SHF</span>
           <span class="skill-ico">💨</span>
           <span class="skill-lbl">Dodge</span>
           <div id="cdDash" class="cd-mask hidden"></div>
@@ -164,6 +166,7 @@
         <button class="modal-tab" data-tab="loadout">COMBAT KIT</button>
         <button class="modal-tab" data-tab="relics">RELICS</button>
         <button class="modal-tab" data-tab="mastery">MASTERY</button>
+        <button class="modal-tab" data-tab="profiles">PROFILES</button>
         <button class="modal-tab" data-tab="settings">SETTINGS</button>
       </div>
       <div id="modalBody"></div>
