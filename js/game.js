@@ -221,14 +221,29 @@ EC.Game = (function () {
     return res;
   }
 
-  function createProfile(name, badge) {
+  function createProfile(name, badge, classId = 'fire') {
     if (game.save && (game.hasExistingSave || game.mode !== 'title')) {
       EC.Storage.save(game.save);
     }
-    const res = EC.Storage.createProfile(name, badge);
+    const res = EC.Storage.createProfile(name, badge, classId);
     if (!res.ok) return res;
     applyLoadedProfile(res.save, false);
     return res;
+  }
+
+  function setActiveClass(classId) {
+    if (!game.save || !EC.CLASSES[classId]) return false;
+    const cls = EC.getClassDef(classId);
+    game.save.classId = classId;
+    game.save.classChosen = true;
+    game.save.profileBadge = cls.icon;
+    game.save.equippedSkills = { ...cls.defaultSkills };
+    EC.Storage.save(game.save);
+    if (game.player) {
+      game.player.classId = classId;
+      EC.Entities.refreshPlayerStats(game.player, game.save, 1.0);
+    }
+    return true;
   }
 
   function duplicateProfile(slotId) {
@@ -434,7 +449,7 @@ EC.Game = (function () {
     };
 
     // Spawn Stage 1 Sector Squad across the isolated arena
-    const squad = sec.tier >= 3 ? ['rival', 'brute', 'striker', 'scout'] : ['rival', 'striker', 'scout'];
+    const squad = sec.tier >= 3 ? ['rival', 'brute', 'striker', 'scout', 'striker'] : ['rival', 'striker', 'scout', 'scout'];
     squad.forEach((kind, idx) => {
       const ang = (Math.PI * 2 * idx) / squad.length - 0.6;
       const ex = cx + 110 + Math.cos(ang) * 125;
@@ -500,11 +515,13 @@ EC.Game = (function () {
 
   function triggerPassiveHarvestCycle(autoBank = false) {
     const s = game.save;
+    const cls = EC.getClassDef(s.classId);
+    const outMult = (cls.bonus && cls.bonus.passiveOutputMult) ? cls.bonus.passiveOutputMult : 1.0;
     const extLv = s.buildings.extractor || 0;
     const conLv = s.buildings.condenser || 0;
-    let wood = [0, 12, 24, 38, 55][extLv];
-    let iron = [0, 8, 16, 28, 42][extLv];
-    let shards = [0, 6, 13, 22, 34][conLv];
+    let wood = Math.round([0, 12, 24, 38, 55][extLv] * outMult);
+    let iron = Math.round([0, 8, 16, 28, 42][extLv] * outMult);
+    let shards = Math.round([0, 6, 13, 22, 34][conLv] * outMult);
 
     for (const secId of s.claimedBeacons) {
       const sec = EC.SECTORS.find(x => x.id === secId);
@@ -927,6 +944,10 @@ EC.Game = (function () {
       p.dashTimer -= dt;
       EC.Entities.moveWithCollision(p, p.dashVx * dt, p.dashVy * dt, game.world);
       p.afterimages.push({ x: p.x, y: p.y, facing: p.facing, life: 0.16 });
+      const ekit = EC.getElementKit(p.classId || 'fire');
+      if (Math.random() < dt * 45) {
+        spawnParticles(p.x, p.y, ekit.dashColor, 1);
+      }
       // Also trigger Perfect Dodge if dashing cleanly near an incoming enemy projectile!
       if (!p.dodgeTriggeredThisDash) {
         for (const pr of game.projectiles) {
@@ -1258,16 +1279,41 @@ EC.Game = (function () {
           if (Math.hypot(e.x - pr.x, e.y - pr.y) <= e.radius + pr.radius) {
             if (pr.kind === 'lance') {
               pr.hitIds.add(e.id);
+              const el = pr.element || 'fire';
               const distTraveled = Math.hypot(pr.x - pr.startX, pr.y - pr.startY);
               const tipper = distTraveled > 165;
+              if (el === 'water' || el === 'wood') e.slowTimer = Math.max(e.slowTimer, el === 'water' ? 2.4 : 1.5);
+              if (el === 'wood') {
+                p.hp = Math.min(p.maxHp, p.hp + 5);
+                addFloatText(p.x, p.y - 24, '+5', '#52b788', 11);
+              }
+              const knock = el === 'earth' ? 240 : 140;
+              const stun = el === 'earth' ? (tipper ? 0.85 : 0.35) : (tipper ? 0.55 : 0.12);
+              const tipLabel = el === 'fire' ? 'SCORCH!' : (el === 'iron' ? 'PIERCE!' : 'TIPPER!');
               damageEnemy(e, Math.round(pr.damage * (tipper ? 1.35 : 1.0)), {
-                crit: tipper,
-                stun: tipper ? 0.55 : 0.12,
-                knockX: Math.cos(pr.angle) * 140,
-                knockY: Math.sin(pr.angle) * 140,
-                label: tipper ? 'TIPPER!' : null
+                crit: tipper || el === 'iron',
+                stun,
+                knockX: Math.cos(pr.angle) * knock,
+                knockY: Math.sin(pr.angle) * knock,
+                label: tipper ? tipLabel : null
               });
+              spawnParticles(pr.x, pr.y, pr.color || '#ff6b35', 6);
+              if (el === 'fire' && tipper) {
+                game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 8, maxRadius: 46, color: '#ff6b35', life: 0.22, maxLife: 0.22 });
+              }
               EC.Entities.addSurge(p, 7);
+              pr.pierce--;
+              if (pr.pierce <= 0) { remove = true; break; }
+            } else if (pr.kind === 'aqua_bolt') {
+              pr.hitIds.add(e.id);
+              if (pr.slows) e.slowTimer = Math.max(e.slowTimer, 2.1);
+              damageEnemy(e, pr.damage, {
+                crit: pr.crit,
+                knockX: Math.cos(pr.angle) * (pr.slows ? 140 : 65),
+                knockY: Math.sin(pr.angle) * (pr.slows ? 140 : 65),
+                label: pr.slows ? 'TIDAL!' : null
+              });
+              EC.Entities.addSurge(p, pr.slows ? 9 : 6);
               pr.pierce--;
               if (pr.pierce <= 0) { remove = true; break; }
             } else if (pr.kind === 'chakram') {
@@ -1387,6 +1433,23 @@ EC.Game = (function () {
               const pull = (e.isBoss ? 50 : 140) * dt;
               EC.Entities.moveWithCollision(e, (dx / d) * pull, (dy / d) * pull, game.world);
             }
+            if (doTick) damageEnemy(e, h.damage);
+          }
+        }
+      } else if (h.kind === 'bramble') {
+        h.tickCd -= dt;
+        const doTick = h.tickCd <= 0;
+        if (doTick) h.tickCd = 0.5;
+        // Heal player while standing inside the Living Bramble Field
+        if (doTick && game.player && Math.hypot(game.player.x - h.x, game.player.y - h.y) <= h.radius) {
+          const heal = 6;
+          game.player.hp = Math.min(game.player.maxHp, game.player.hp + heal);
+          addFloatText(game.player.x, game.player.y - 26, `+${heal}`, '#52b788', 11);
+        }
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius) {
+            e.slowTimer = Math.max(e.slowTimer, 0.5);
             if (doTick) damageEnemy(e, h.damage);
           }
         }
@@ -1762,6 +1825,18 @@ EC.Game = (function () {
         ctx.arc(h.x, h.y, (h.radius * ((game.time * 2) % 1)), 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
+      } else if (h.kind === 'bramble') {
+        ctx.save();
+        ctx.strokeStyle = '#52b788';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = 'rgba(82, 183, 136, 0.22)';
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#95d5b2';
+        ctx.setLineDash([8, 8]);
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius * 0.65, game.time, game.time + Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
       }
     }
   }
@@ -1900,8 +1975,10 @@ EC.Game = (function () {
   }
 
   function drawPlayer(ctx, p) {
+    const cid = p.classId || (game.save && game.save.classId) || 'fire';
+    const clsDef = EC.getClassDef(cid);
     // Dash afterimages
-    const baseSp = EC.Sprites.get('player_0');
+    const baseSp = EC.Sprites.get(`player_${cid}_0`) || EC.Sprites.get('player_0');
     for (const ai of p.afterimages) {
       ctx.save();
       ctx.globalAlpha = (ai.life / 0.16) * 0.4;
@@ -1919,31 +1996,39 @@ EC.Game = (function () {
     if (game.mode !== 'title') {
       const ax = p.x + Math.cos(p.aimAngle) * 26;
       const ay = p.y + Math.sin(p.aimAngle) * 26;
-      ctx.fillStyle = p.empoweredCounter ? '#ffd166' : '#4cc9f0';
-      ctx.beginPath(); ctx.arc(ax, ay, p.empoweredCounter ? 4.5 : 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = p.empoweredCounter ? '#ffd166' : clsDef.color;
+      ctx.beginPath(); ctx.arc(ax, ay, p.empoweredCounter ? 4.5 : 3.2, 0, Math.PI * 2); ctx.fill();
     }
 
     // Overdrive or Empowered aura
     if (p.overdriveTimer > 0 || p.empoweredCounter) {
-      ctx.strokeStyle = p.overdriveTimer > 0 ? '#ff6b35' : '#ffd166';
+      ctx.strokeStyle = p.overdriveTimer > 0 ? clsDef.color : '#ffd166';
       ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(p.x, p.y, 20 + Math.sin(game.time * 16) * 2, 0, Math.PI * 2); ctx.stroke();
     }
 
     // Sprite
     const frame = Math.floor(p.walkPhase) % 2;
-    const sp = p.hitFlash > 0 ? EC.Sprites.get('player_flash') : EC.Sprites.get(`player_${frame}`);
+    const sp = p.hitFlash > 0
+      ? (EC.Sprites.get(`player_${cid}_flash`) || EC.Sprites.get('player_flash'))
+      : (EC.Sprites.get(`player_${cid}_${frame}`) || EC.Sprites.get(`player_${frame}`));
     ctx.save();
     ctx.translate(Math.round(p.x), Math.round(p.y));
     ctx.scale(p.facing, 1);
     ctx.drawImage(sp, -sp.width / 2, -sp.height / 2 - 4);
     ctx.restore();
 
-    // Kinetic Barrier ring
+    // Elemental Shield ring
     if (p.shield > 0) {
-      ctx.strokeStyle = p.parryWindow > 0 ? '#ffffff' : '#ffd166';
-      ctx.lineWidth = p.parryWindow > 0 ? 4 : 2.5;
+      const ekit = EC.getElementKit(cid);
+      ctx.save();
+      ctx.strokeStyle = p.parryWindow > 0 ? '#ffffff' : ekit.shieldColor;
+      ctx.lineWidth = p.parryWindow > 0 ? 4 : 3;
       ctx.beginPath(); ctx.arc(p.x, p.y, 23, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 0.18;
+      ctx.fillStyle = ekit.shieldColor;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 22, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
     }
   }
 
@@ -2013,11 +2098,19 @@ EC.Game = (function () {
       ctx.save();
       ctx.translate(pr.x, pr.y);
       if (pr.kind === 'lance') {
-        ctx.rotate(pr.angle);
-        ctx.fillStyle = '#4cc9f0';
-        ctx.fillRect(-20, -4, 34, 8);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(-10, -2, 22, 4);
+        // Piercing Elementball (Fireball, Waterball, Earthball, Woodball, Ironball)
+        const r = pr.radius || 12;
+        ctx.fillStyle = pr.color || '#ff6b35';
+        ctx.globalAlpha = 0.35;
+        ctx.beginPath(); ctx.arc(0, 0, r + 5, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = pr.color || '#ff6b35';
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = pr.coreColor || '#ffffff';
+        ctx.beginPath(); ctx.arc(-2, -2, r * 0.48, 0, Math.PI * 2); ctx.fill();
+        if (Math.random() < 0.45) {
+          spawnParticles(pr.x, pr.y, pr.color || '#ff6b35', 1);
+        }
       } else if (pr.kind === 'chakram') {
         ctx.rotate(pr.spin || 0);
         ctx.strokeStyle = '#c77dff';
@@ -2141,6 +2234,7 @@ EC.Game = (function () {
   game.returnToTitleAndSave = returnToTitleAndSave;
   game.switchProfile = switchProfile;
   game.createProfile = createProfile;
+  game.setActiveClass = setActiveClass;
   game.duplicateProfile = duplicateProfile;
   game.renameProfile = renameProfile;
   game.deleteProfile = deleteProfile;

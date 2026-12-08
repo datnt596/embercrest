@@ -507,14 +507,38 @@ EC.Sprites = (function () {
   }
 
   function init() {
-    // Player Warden
-    const pPal = {
-      y: '#c87d1a', Y: '#ffd166', s: '#f5cfa0', W: '#ffffff', b: '#1d1e2c',
-      k: '#1d1e2c', r: '#b83227', B: '#2a4d69', G: '#4cc9f0', d: '#1b263b'
+    // Player Wardens (5 Wu Xing Elemental Palettes)
+    const classPalettes = {
+      fire: {
+        y: '#c87d1a', Y: '#ffd166', s: '#f5cfa0', W: '#ffffff', b: '#1d1e2c',
+        k: '#1d1e2c', r: '#c1121f', B: '#9d0208', G: '#ff6b35', d: '#2b1818'
+      },
+      water: {
+        y: '#0077b6', Y: '#90e0ef', s: '#f5cfa0', W: '#ffffff', b: '#1d1e2c',
+        k: '#1d1e2c', r: '#00b4d8', B: '#1d4e89', G: '#48cae4', d: '#102542'
+      },
+      earth: {
+        y: '#7b2cbf', Y: '#e0aaff', s: '#f5cfa0', W: '#ffffff', b: '#1d1e2c',
+        k: '#1d1e2c', r: '#b5835a', B: '#5c4b51', G: '#c77dff', d: '#2b2430'
+      },
+      wood: {
+        y: '#2d6a4f', Y: '#95d5b2', s: '#f5cfa0', W: '#ffffff', b: '#1d1e2c',
+        k: '#1d1e2c', r: '#40916c', B: '#1b4332', G: '#52b788', d: '#132a1e'
+      },
+      iron: {
+        y: '#495057', Y: '#f8f9fa', s: '#f5cfa0', W: '#ffffff', b: '#1d1e2c',
+        k: '#1d1e2c', r: '#d90429', B: '#343a40', G: '#adb5bd', d: '#1b1d24'
+      }
     };
-    cache.player_0 = makeSprite(WARDEN_F1, pPal, 2);
-    cache.player_1 = makeSprite(WARDEN_F2, pPal, 2);
-    cache.player_flash = makeFlash(cache.player_0);
+    for (const cid of Object.keys(classPalettes)) {
+      cache[`player_${cid}_0`] = makeSprite(WARDEN_F1, classPalettes[cid], 2);
+      cache[`player_${cid}_1`] = makeSprite(WARDEN_F2, classPalettes[cid], 2);
+      cache[`player_${cid}_flash`] = makeFlash(cache[`player_${cid}_0`]);
+    }
+    // Backwards-compatible aliases
+    cache.player_0 = cache.player_fire_0;
+    cache.player_1 = cache.player_fire_1;
+    cache.player_flash = cache.player_fire_flash;
 
     // Enemy Scout
     const sPal = {

@@ -1172,6 +1172,92 @@ input, textarea {
   opacity: 1;
 }
 
+/* --- WU XING CLASS PICKER & CLASS BANNER --- */
+.class-banner {
+  background: var(--panel-inner);
+  border: 2px solid var(--gold);
+  border-radius: 2px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+.class-banner-head { display: flex; align-items: center; gap: 10px; }
+.class-banner-ico { font-size: 26px; }
+.class-banner-title { font-family: var(--font-hud); font-size: 12px; }
+.class-banner-sub { font-size: 13px; color: #d6d2c7; margin-top: 2px; }
+.class-banner-passive { font-size: 13px; color: var(--green); margin-top: 6px; font-weight: 600; }
+
+.class-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.class-mini-btn {
+  background: var(--panel-inner);
+  border: 2px solid #343d57;
+  border-radius: 2px;
+  padding: 7px 4px;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+.class-mini-btn.selected {
+  border-color: var(--cls-col, var(--gold));
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 2px 0 #090b12;
+}
+.cm-ico { font-size: 18px; }
+.cm-name { font-family: var(--font-hud); font-size: 9px; }
+.cm-role { font-size: 9px; color: var(--muted); }
+.class-mini-desc { font-size: 13px; color: #cbd5e1; margin-bottom: 10px; }
+
+.class-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.class-pick-card {
+  background: var(--panel-inner);
+  border: 2px solid #343d57;
+  border-radius: 2px;
+  padding: 8px 4px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.class-pick-card.selected {
+  border-color: var(--cls-col, var(--gold));
+  background: rgba(255, 255, 255, 0.09);
+  transform: translateY(-2px);
+}
+.cp-ico { font-size: 20px; }
+.cp-el { font-family: var(--font-hud); font-size: 9px; color: var(--cls-col, var(--gold)); }
+.cp-role { font-size: 8px; color: var(--muted); }
+
+.class-pick-detail {
+  background: var(--panel-inner);
+  border: 2px solid var(--gold);
+  border-radius: 2px;
+  padding: 12px;
+  text-align: left;
+  margin-bottom: 14px;
+}
+.cpd-title { font-family: var(--font-hud); font-size: 12px; margin-bottom: 6px; }
+.cpd-desc { margin: 0 0 8px; font-size: 14px; color: #dcd8cc; line-height: 1.38; }
+.cpd-line { font-size: 13px; color: #cbd5e1; margin-top: 4px; }
+.cpd-line b { color: var(--gold); }
+
+@media (max-width: 560px) {
+  .class-mini-grid, .class-picker-grid { grid-template-columns: repeat(3, 1fr); }
+}
+
 /* --- MOBILE TOUCH CONTROLS (AoV ergonomic layout) --- */
 #touchLayer {
   position: fixed;

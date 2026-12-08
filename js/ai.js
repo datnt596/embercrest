@@ -5,7 +5,7 @@ EC.AI = (function () {
   let nextEnemyId = 1;
 
   function createEnemy(kind, x, y, tier = 1, extra = {}) {
-    const scale = 1 + (tier - 1) * 0.28;
+    const scale = 1 + (tier - 1) * 0.36;
     const base = {
       id: nextEnemyId++,
       kind, // 'scout' | 'striker' | 'brute' | 'rival' | 'champion'
@@ -40,25 +40,25 @@ EC.AI = (function () {
     };
 
     if (kind === 'scout') {
-      base.maxHp = Math.round(62 * scale);
-      base.speed = 132 + tier * 6;
-      base.damage = Math.round(12 * scale);
-      base.xp = Math.round(24 * scale);
-    } else if (kind === 'striker') {
-      base.maxHp = Math.round(54 * scale);
-      base.speed = 104 + tier * 4;
-      base.damage = Math.round(14 * scale);
+      base.maxHp = Math.round(88 * scale);
+      base.speed = 148 + tier * 7;
+      base.damage = Math.round(17 * scale);
       base.xp = Math.round(28 * scale);
+    } else if (kind === 'striker') {
+      base.maxHp = Math.round(78 * scale);
+      base.speed = 118 + tier * 5;
+      base.damage = Math.round(19 * scale);
+      base.xp = Math.round(32 * scale);
     } else if (kind === 'brute') {
-      base.maxHp = Math.round(130 * scale);
-      base.speed = 86 + tier * 3;
-      base.damage = Math.round(20 * scale);
-      base.xp = Math.round(42 * scale);
+      base.maxHp = Math.round(185 * scale);
+      base.speed = 98 + tier * 4;
+      base.damage = Math.round(28 * scale);
+      base.xp = Math.round(48 * scale);
     } else if (kind === 'rival') {
-      base.maxHp = Math.round(125 * scale);
-      base.speed = 148 + tier * 5;
-      base.damage = Math.round(16 * scale);
-      base.xp = Math.round(55 * scale);
+      base.maxHp = Math.round(175 * scale);
+      base.speed = 162 + tier * 6;
+      base.damage = Math.round(22 * scale);
+      base.xp = Math.round(62 * scale);
       base.name = extra.name || ['Kira', 'Zane', 'Riven', 'Nyx', 'Taro', 'Sora'][base.id % 6];
     } else if (kind === 'champion') {
       const ch = EC.CHAMPIONS[extra.championId];
@@ -330,7 +330,7 @@ EC.AI = (function () {
       EC.Entities.moveWithCollision(e, moveVx * dt, moveVy * dt, world);
 
       // Trigger telegraphed attacks when off cooldown!
-      if (e.attackCd <= 0 && dPlayer < 360) {
+      if (e.attackCd <= 0 && dPlayer < 410) {
         startEnemyTelegraph(game, e, dPlayer, angToPlayer);
       }
     }
@@ -338,112 +338,112 @@ EC.AI = (function () {
 
   function startEnemyTelegraph(game, e, dPlayer, ang) {
     const p = game.player;
-    const fast = e.phase2 ? 0.8 : 1.0;
+    const fast = e.phase2 ? 0.72 : 0.9;
 
     if (e.kind === 'scout') {
-      if (dPlayer > 175) return;
+      if (dPlayer > 195) return;
       e.state = 'windup';
       e.windupAction = 'lunge';
       e.windupAngle = ang;
-      e.stateTimer = 0.42;
+      e.stateTimer = 0.35;
       game.telegraphs.push({
         kind: 'line', owner: e,
-        x: e.x, y: e.y, angle: ang, length: 135, width: 24,
-        life: 0.42, maxLife: 0.42, color: '#ff595e'
+        x: e.x, y: e.y, angle: ang, length: 155, width: 24,
+        life: 0.35, maxLife: 0.35, color: '#ff595e'
       });
     } else if (e.kind === 'striker') {
       e.state = 'windup';
       e.windupAction = 'bolt';
       e.windupAngle = ang;
-      e.stateTimer = 0.52;
+      e.stateTimer = 0.44;
       game.telegraphs.push({
         kind: 'line', owner: e, trackOwnerAngle: true,
-        x: e.x, y: e.y, angle: ang, length: 300, width: 10,
-        life: 0.52, maxLife: 0.52, color: '#c77dff'
+        x: e.x, y: e.y, angle: ang, length: 340, width: 10,
+        life: 0.44, maxLife: 0.44, color: '#c77dff'
       });
     } else if (e.kind === 'brute') {
-      if (dPlayer > 125) return;
+      if (dPlayer > 140) return;
       e.state = 'windup';
       e.windupAction = 'slam';
       e.windupX = e.x;
       e.windupY = e.y;
-      e.stateTimer = 0.66;
+      e.stateTimer = 0.56;
       game.telegraphs.push({
         kind: 'circle', owner: e,
-        x: e.x, y: e.y, radius: 96,
-        life: 0.66, maxLife: 0.66, color: '#ff9f1c'
+        x: e.x, y: e.y, radius: 108,
+        life: 0.56, maxLife: 0.56, color: '#ff9f1c'
       });
     } else if (e.kind === 'rival') {
-      if (dPlayer < 140 && Math.random() < 0.55) {
+      if (dPlayer < 165 && Math.random() < 0.55) {
         e.state = 'windup';
         e.windupAction = 'lunge';
         e.windupAngle = ang;
-        e.stateTimer = 0.38;
+        e.stateTimer = 0.33;
         game.telegraphs.push({
           kind: 'line', owner: e,
-          x: e.x, y: e.y, angle: ang, length: 165, width: 26,
-          life: 0.38, maxLife: 0.38, color: '#ff4d6d'
+          x: e.x, y: e.y, angle: ang, length: 185, width: 28,
+          life: 0.33, maxLife: 0.33, color: '#ff4d6d'
         });
       } else {
         e.state = 'windup';
         e.windupAction = 'fan';
         e.windupAngle = ang;
-        e.stateTimer = 0.48;
+        e.stateTimer = 0.42;
         game.telegraphs.push({
           kind: 'line', owner: e,
-          x: e.x, y: e.y, angle: ang, length: 240, width: 32,
-          life: 0.48, maxLife: 0.48, color: '#ff9f1c'
+          x: e.x, y: e.y, angle: ang, length: 270, width: 34,
+          life: 0.42, maxLife: 0.42, color: '#ff9f1c'
         });
       }
     } else if (e.kind === 'champion') {
       const roll = Math.random();
       if (e.style === 'dasher') {
-        if (roll < 0.6) {
-          e.state = 'windup'; e.windupAction = 'lunge'; e.windupAngle = ang; e.stateTimer = 0.4 * fast;
-          game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: ang, length: 210, width: 30, life: e.stateTimer, maxLife: e.stateTimer, color: e.color });
+        if (roll < 0.58) {
+          e.state = 'windup'; e.windupAction = 'lunge'; e.windupAngle = ang; e.stateTimer = 0.36 * fast;
+          game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: ang, length: 235, width: 32, life: e.stateTimer, maxLife: e.stateTimer, color: e.color });
         } else {
-          e.state = 'windup'; e.windupAction = 'fan'; e.windupAngle = ang; e.stateTimer = 0.5 * fast;
-          game.telegraphs.push({ kind: 'circle', owner: e, x: e.x, y: e.y, radius: 75, life: e.stateTimer, maxLife: e.stateTimer, color: e.color });
+          e.state = 'windup'; e.windupAction = 'fan'; e.windupAngle = ang; e.stateTimer = 0.44 * fast;
+          game.telegraphs.push({ kind: 'circle', owner: e, x: e.x, y: e.y, radius: 80, life: e.stateTimer, maxLife: e.stateTimer, color: e.color });
         }
       } else if (e.style === 'arcanist') {
-        if (roll < 0.55) {
-          e.state = 'windup'; e.windupAction = 'rune_burst'; e.windupX = p.x; e.windupY = p.y; e.stateTimer = 0.72 * fast;
-          game.telegraphs.push({ kind: 'circle', owner: e, x: p.x, y: p.y, radius: 82, life: e.stateTimer, maxLife: e.stateTimer, color: '#48cae4' });
+        if (roll < 0.58) {
+          e.state = 'windup'; e.windupAction = 'rune_burst'; e.windupX = p.x; e.windupY = p.y; e.stateTimer = 0.64 * fast;
+          game.telegraphs.push({ kind: 'circle', owner: e, x: p.x, y: p.y, radius: 90, life: e.stateTimer, maxLife: e.stateTimer, color: '#48cae4' });
         } else {
-          e.state = 'windup'; e.windupAction = 'fan'; e.windupAngle = ang; e.stateTimer = 0.48 * fast;
-          game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: ang, length: 280, width: 22, life: e.stateTimer, maxLife: e.stateTimer, color: '#48cae4' });
+          e.state = 'windup'; e.windupAction = 'fan'; e.windupAngle = ang; e.stateTimer = 0.42 * fast;
+          game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: ang, length: 300, width: 24, life: e.stateTimer, maxLife: e.stateTimer, color: '#48cae4' });
         }
       } else if (e.style === 'juggernaut') {
-        if (roll < 0.5) {
-          e.state = 'windup'; e.windupAction = 'slam'; e.windupX = e.x; e.windupY = e.y; e.stateTimer = 0.68 * fast;
-          game.telegraphs.push({ kind: 'circle', owner: e, x: e.x, y: e.y, radius: 122, life: e.stateTimer, maxLife: e.stateTimer, color: '#c77dff' });
+        if (roll < 0.54) {
+          e.state = 'windup'; e.windupAction = 'slam'; e.windupX = e.x; e.windupY = e.y; e.stateTimer = 0.6 * fast;
+          game.telegraphs.push({ kind: 'circle', owner: e, x: e.x, y: e.y, radius: 136, life: e.stateTimer, maxLife: e.stateTimer, color: '#c77dff' });
         } else {
-          e.state = 'windup'; e.windupAction = 'lunge'; e.windupAngle = ang; e.stateTimer = 0.52 * fast;
-          game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: ang, length: 230, width: 38, life: e.stateTimer, maxLife: e.stateTimer, color: '#c77dff' });
+          e.state = 'windup'; e.windupAction = 'lunge'; e.windupAngle = ang; e.stateTimer = 0.46 * fast;
+          game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: ang, length: 250, width: 40, life: e.stateTimer, maxLife: e.stateTimer, color: '#c77dff' });
         }
       } else if (e.style === 'gunner') {
         const enemyTurrets = game.turrets.filter(t => t.team === 'enemy').length;
-        if (enemyTurrets < (e.phase2 ? 2 : 1) && roll < 0.35) {
-          e.state = 'windup'; e.windupAction = 'deploy_turret'; e.stateTimer = 0.55 * fast;
+        if (enemyTurrets < (e.phase2 ? 3 : 2) && roll < 0.36) {
+          e.state = 'windup'; e.windupAction = 'deploy_turret'; e.stateTimer = 0.48 * fast;
           game.telegraphs.push({ kind: 'circle', owner: e, x: e.x, y: e.y, radius: 48, life: e.stateTimer, maxLife: e.stateTimer, color: '#f77f00' });
         } else if (roll < 0.68) {
-          e.state = 'windup'; e.windupAction = 'rune_burst'; e.windupX = p.x; e.windupY = p.y; e.stateTimer = 0.68 * fast;
-          game.telegraphs.push({ kind: 'circle', owner: e, x: p.x, y: p.y, radius: 88, life: e.stateTimer, maxLife: e.stateTimer, color: '#f77f00' });
+          e.state = 'windup'; e.windupAction = 'rune_burst'; e.windupX = p.x; e.windupY = p.y; e.stateTimer = 0.6 * fast;
+          game.telegraphs.push({ kind: 'circle', owner: e, x: p.x, y: p.y, radius: 96, life: e.stateTimer, maxLife: e.stateTimer, color: '#f77f00' });
         } else {
-          e.state = 'windup'; e.windupAction = 'fan'; e.windupAngle = ang; e.stateTimer = 0.45 * fast;
-          game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: ang, length: 280, width: 28, life: e.stateTimer, maxLife: e.stateTimer, color: '#f77f00' });
+          e.state = 'windup'; e.windupAction = 'fan'; e.windupAngle = ang; e.stateTimer = 0.4 * fast;
+          game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: ang, length: 300, width: 30, life: e.stateTimer, maxLife: e.stateTimer, color: '#f77f00' });
         }
       } else {
         // Sovereign Lord Malrik — master hybrid kit!
         if (roll < 0.32) {
-          e.state = 'windup'; e.windupAction = 'lunge'; e.windupAngle = ang; e.stateTimer = 0.44 * fast;
-          game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: ang, length: 240, width: 34, life: e.stateTimer, maxLife: e.stateTimer, color: '#e63946' });
-        } else if (roll < 0.65) {
-          e.state = 'windup'; e.windupAction = 'nova'; e.windupX = e.x; e.windupY = e.y; e.stateTimer = 0.74 * fast;
-          game.telegraphs.push({ kind: 'circle', owner: e, x: e.x, y: e.y, radius: 135, life: e.stateTimer, maxLife: e.stateTimer, color: '#e63946' });
+          e.state = 'windup'; e.windupAction = 'lunge'; e.windupAngle = ang; e.stateTimer = 0.38 * fast;
+          game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: ang, length: 265, width: 36, life: e.stateTimer, maxLife: e.stateTimer, color: '#e63946' });
+        } else if (roll < 0.66) {
+          e.state = 'windup'; e.windupAction = 'nova'; e.windupX = e.x; e.windupY = e.y; e.stateTimer = 0.64 * fast;
+          game.telegraphs.push({ kind: 'circle', owner: e, x: e.x, y: e.y, radius: 148, life: e.stateTimer, maxLife: e.stateTimer, color: '#e63946' });
         } else {
-          e.state = 'windup'; e.windupAction = 'rune_burst'; e.windupX = p.x; e.windupY = p.y; e.stateTimer = 0.66 * fast;
-          game.telegraphs.push({ kind: 'circle', owner: e, x: p.x, y: p.y, radius: 92, life: e.stateTimer, maxLife: e.stateTimer, color: '#ffd166' });
+          e.state = 'windup'; e.windupAction = 'rune_burst'; e.windupX = p.x; e.windupY = p.y; e.stateTimer = 0.58 * fast;
+          game.telegraphs.push({ kind: 'circle', owner: e, x: p.x, y: p.y, radius: 100, life: e.stateTimer, maxLife: e.stateTimer, color: '#ffd166' });
         }
       }
     }
@@ -453,72 +453,75 @@ EC.AI = (function () {
     const p = game.player;
     const act = e.windupAction;
     e.state = 'chase';
-    e.attackCd = e.isBoss ? (e.phase2 ? 0.95 : 1.35) : (1.35 + Math.random() * 0.55);
+    e.attackCd = e.isBoss ? (e.phase2 ? 0.68 : 0.98) : (0.95 + Math.random() * 0.42);
 
     if (act === 'lunge') {
       e.state = 'dash';
-      e.stateTimer = 0.24;
-      const spd = e.isBoss ? 680 : 520;
+      e.stateTimer = 0.25;
+      const spd = e.isBoss ? 750 : 580;
       e.vx = Math.cos(e.windupAngle) * spd;
       e.vy = Math.sin(e.windupAngle) * spd;
       EC.Audio.play('dash');
       game.spawnParticles(e.x, e.y, e.color || '#ff595e', 6);
     } else if (act === 'bolt') {
-      const spd = 340;
-      game.projectiles.push({
-        team: 'enemy', kind: 'bolt',
-        x: e.x, y: e.y,
-        vx: Math.cos(e.windupAngle) * spd,
-        vy: Math.sin(e.windupAngle) * spd,
-        angle: e.windupAngle,
-        radius: 8, damage: e.damage,
-        color: '#c77dff', life: 1.5
-      });
+      const spd = 400;
+      const offsets = e.tier >= 2 ? [-0.1, 0.1] : [0];
+      for (const off of offsets) {
+        const a = e.windupAngle + off;
+        game.projectiles.push({
+          team: 'enemy', kind: 'bolt',
+          x: e.x, y: e.y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          angle: a,
+          radius: 8, damage: e.damage,
+          color: '#c77dff', life: 1.5
+        });
+      }
       EC.Audio.play('turret_shot');
     } else if (act === 'fan') {
-      const count = e.isBoss ? (e.phase2 ? 7 : 5) : 3;
-      const spread = e.isBoss ? 1.1 : 0.5;
+      const count = e.isBoss ? (e.phase2 ? 9 : 6) : 5;
+      const spread = e.isBoss ? 1.25 : 0.72;
       for (let i = 0; i < count; i++) {
         const a = e.windupAngle - spread / 2 + (spread * i) / Math.max(1, count - 1);
         game.projectiles.push({
           team: 'enemy', kind: 'bolt',
           x: e.x, y: e.y,
-          vx: Math.cos(a) * 310,
-          vy: Math.sin(a) * 310,
-          angle: a, radius: 8, damage: Math.round(e.damage * 0.88),
-          color: e.color || '#ff9f1c', life: 1.5
+          vx: Math.cos(a) * 355,
+          vy: Math.sin(a) * 355,
+          angle: a, radius: 8, damage: Math.round(e.damage * 0.9),
+          color: e.color || '#ff9f1c', life: 1.6
         });
       }
       EC.Audio.play('lance');
     } else if (act === 'slam' || act === 'nova') {
-      const rad = act === 'nova' ? 135 : (e.isBoss ? 122 : 96);
+      const rad = act === 'nova' ? 148 : (e.isBoss ? 136 : 108);
       EC.Audio.play('slam');
-      game.addShake(5);
+      game.addShake(6);
       game.effects.push({
         type: 'ring', x: e.x, y: e.y,
         radius: 16, maxRadius: rad, color: e.color || '#ff9f1c',
         life: 0.3, maxLife: 0.3
       });
-      game.spawnParticles(e.x, e.y, e.color || '#ff9f1c', 12);
+      game.spawnParticles(e.x, e.y, e.color || '#ff9f1c', 14);
       if (Math.hypot(p.x - e.x, p.y - e.y) <= rad + p.radius) {
-        EC.Entities.damagePlayer(game, Math.round(e.damage * 1.2), e.x, e.y);
+        EC.Entities.damagePlayer(game, Math.round(e.damage * 1.25), e.x, e.y);
       }
-      if (act === 'nova') {
-        // Also emit radial orbs in phase 2
-        const orbs = e.phase2 ? 8 : 6;
+      if (act === 'nova' || (e.isBoss && e.phase2 && act === 'slam')) {
+        const orbs = e.phase2 ? 12 : 8;
         for (let i = 0; i < orbs; i++) {
           const a = (Math.PI * 2 * i) / orbs;
           game.projectiles.push({
             team: 'enemy', kind: 'bolt',
             x: e.x, y: e.y,
-            vx: Math.cos(a) * 260, vy: Math.sin(a) * 260,
-            angle: a, radius: 8, damage: Math.round(e.damage * 0.8),
-            color: '#ffd166', life: 1.6
+            vx: Math.cos(a) * 300, vy: Math.sin(a) * 300,
+            angle: a, radius: 8, damage: Math.round(e.damage * 0.82),
+            color: e.color || '#ffd166', life: 1.7
           });
         }
       }
     } else if (act === 'rune_burst') {
-      const rad = 86;
+      const rad = 96;
       EC.Audio.play('slam');
       game.effects.push({
         type: 'ring', x: e.windupX, y: e.windupY,
@@ -527,19 +530,32 @@ EC.AI = (function () {
       });
       game.spawnParticles(e.windupX, e.windupY, e.color || '#48cae4', 12);
       if (Math.hypot(p.x - e.windupX, p.y - e.windupY) <= rad + p.radius) {
-        EC.Entities.damagePlayer(game, Math.round(e.damage * 1.15), e.windupX, e.windupY);
+        EC.Entities.damagePlayer(game, Math.round(e.damage * 1.2), e.windupX, e.windupY);
+      }
+      // Phase II rune burst also sends out 4 cross bolts from the blast center!
+      if (e.isBoss && e.phase2) {
+        for (let i = 0; i < 4; i++) {
+          const a = (Math.PI / 2) * i + 0.4;
+          game.projectiles.push({
+            team: 'enemy', kind: 'bolt',
+            x: e.windupX, y: e.windupY,
+            vx: Math.cos(a) * 290, vy: Math.sin(a) * 290,
+            angle: a, radius: 8, damage: Math.round(e.damage * 0.78),
+            color: e.color || '#48cae4', life: 1.3
+          });
+        }
       }
     } else if (act === 'deploy_turret') {
       EC.Audio.play('turret_deploy');
       game.turrets.push({
         team: 'enemy',
         x: e.x + 28, y: e.y,
-        hp: 75, maxHp: 75,
-        damage: Math.round(e.damage * 0.55),
-        range: 260,
-        fireCd: 0.6,
-        fireInterval: 1.05,
-        life: 16, maxLife: 16,
+        hp: 105, maxHp: 105,
+        damage: Math.round(e.damage * 0.65),
+        range: 295,
+        fireCd: 0.45,
+        fireInterval: 0.82,
+        life: 18, maxLife: 18,
         angle: 0, hitFlash: 0
       });
       game.addFloatText(e.x, e.y - 28, 'FLAME TURRET!', '#f77f00');

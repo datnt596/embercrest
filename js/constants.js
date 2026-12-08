@@ -403,72 +403,72 @@ EC.BUILDINGS = {
   }
 };
 
-// Rival Champions (1 per Sector)
+// Rival Champions (1 per Sector — tuned for intense skill-based boss duels)
 EC.CHAMPIONS = {
   vex: {
     id: 'vex',
     name: 'Vex the Swiftblade',
     title: 'Meadow Duelist',
     sector: 'meadow',
-    hp: 360,
-    speed: 145,
-    damage: 16,
+    hp: 540,
+    speed: 162,
+    damage: 23,
     color: '#52b788',
     accent: '#d8f3dc',
     style: 'dasher',
-    reward: { wood: 50, iron: 40, shards: 25, xp: 240 }
+    reward: { wood: 55, iron: 45, shards: 30, xp: 260 }
   },
   lyra: {
     id: 'lyra',
     name: 'Lyra the Arcanist',
     title: 'Ruins Spellweaver',
     sector: 'ruins',
-    hp: 480,
-    speed: 128,
-    damage: 20,
+    hp: 720,
+    speed: 142,
+    damage: 28,
     color: '#48cae4',
     accent: '#caf0f8',
     style: 'arcanist',
-    reward: { wood: 45, iron: 60, shards: 45, xp: 320 }
+    reward: { wood: 50, iron: 65, shards: 50, xp: 350 }
   },
   bram: {
     id: 'bram',
     name: 'Bram the Ironclad',
     title: 'Quarry Juggernaut',
     sector: 'quarry',
-    hp: 680,
-    speed: 108,
-    damage: 25,
+    hp: 1020,
+    speed: 122,
+    damage: 35,
     color: '#9d4edd',
     accent: '#e0aaff',
     style: 'juggernaut',
-    reward: { wood: 55, iron: 95, shards: 55, xp: 400 }
+    reward: { wood: 60, iron: 105, shards: 60, xp: 440 }
   },
   kael: {
     id: 'kael',
     name: 'Kael the Pyro-Gunner',
     title: 'Wastes Tactician',
     sector: 'wastes',
-    hp: 760,
-    speed: 126,
-    damage: 27,
+    hp: 1180,
+    speed: 140,
+    damage: 38,
     color: '#f77f00',
     accent: '#ffe5a5',
     style: 'gunner',
-    reward: { wood: 65, iron: 90, shards: 80, xp: 520 }
+    reward: { wood: 70, iron: 100, shards: 90, xp: 580 }
   },
   malrik: {
     id: 'malrik',
     name: 'Lord Malrik',
     title: 'Sovereign of Embercrest',
     sector: 'bastion',
-    hp: 1120,
-    speed: 138,
-    damage: 32,
+    hp: 1750,
+    speed: 156,
+    damage: 45,
     color: '#e63946',
     accent: '#ffd166',
     style: 'sovereign',
-    reward: { wood: 120, iron: 150, shards: 130, xp: 900 }
+    reward: { wood: 140, iron: 175, shards: 150, xp: 1000 }
   }
 };
 
@@ -485,6 +485,153 @@ EC.ACHIEVEMENTS = [
   { id: 'survivor', name: 'Last Stand', icon: '🔥', desc: 'Reach Wave 5 in Endless Survival.', reward: { wood: 60, iron: 60, shards: 50 } },
   { id: 'duel_champion', name: 'Arena Duelist', icon: '⚔️', desc: 'Win 3 Best-of-3 1v1 Duels.', reward: { wood: 60, iron: 60, shards: 55 } }
 ];
+
+// Five Wu Xing Fixed Starting Classes (locked per profile)
+EC.CLASSES = {
+  fire: {
+    id: 'fire',
+    name: 'Ember Warden',
+    element: 'Fire',
+    role: 'DAMAGE',
+    icon: '🔥',
+    color: '#ff6b35',
+    accent: '#ffd166',
+    primaryName: 'Ember Cleave',
+    ultName: 'Ember Surge',
+    ultIcon: '🔥',
+    summary: 'Pure offensive power. Explosive 3-hit fiery cleave combos and high burst damage.',
+    passiveText: '+20% Attack • +10% Crit • +15% Surge Charge',
+    ultText: 'Fiery nova burst + 6s Overdrive (+25% speed, +35% atk speed, +25% dmg).',
+    defaultSkills: { q: 'lance', e: 'barrier' },
+    bonus: { atkMult: 0.20, critChance: 0.10, surgeGain: 0.15 }
+  },
+  water: {
+    id: 'water',
+    name: 'Tide Weaver',
+    element: 'Water',
+    role: 'FLEXIBILITY',
+    icon: '💧',
+    color: '#48cae4',
+    accent: '#caf0f8',
+    primaryName: 'Aqua Bolts',
+    ultName: 'Maelstrom',
+    ultIcon: '🌊',
+    summary: 'Adaptive ranged flow. Fires aimed Aqua Bolts (3rd shot pierces & slows) with rapid cooldowns.',
+    passiveText: '-22% Skill CDs • -20% Dash CD • +10% Move Speed',
+    ultText: '360° tidal shockwave that slows & knocks back foes + resets Q & E instantly.',
+    defaultSkills: { q: 'lance', e: 'barrier' },
+    bonus: { cdr: 0.22, dashCdMult: -0.20, speedMult: 0.10 }
+  },
+  earth: {
+    id: 'earth',
+    name: 'Terra Guard',
+    element: 'Earth',
+    role: 'STABILITY',
+    icon: '🪨',
+    color: '#c77dff',
+    accent: '#e0aaff',
+    primaryName: 'Quake Hammer',
+    ultName: 'Tectonic Fortress',
+    ultIcon: '⛰️',
+    summary: 'Unshakeable stability. Wide heavy hammer swings with stuns, huge HP, and heavy armor.',
+    passiveText: '+55 Max HP • 22% Damage Reduction • Heavy Stun & Knockback',
+    ultText: 'Giant seismic stun slam + 65% Max HP Stone Shield for 6.5s.',
+    defaultSkills: { q: 'lance', e: 'barrier' },
+    bonus: { maxHp: 55, dmgReduce: 0.22 }
+  },
+  wood: {
+    id: 'wood',
+    name: 'Grove Strider',
+    element: 'Wood',
+    role: 'ENVIRONMENTAL',
+    icon: '🌿',
+    color: '#52b788',
+    accent: '#b7e4c7',
+    primaryName: 'Thorn Slashes',
+    ultName: 'Briar Tempest',
+    ultIcon: '🌿',
+    summary: 'Master of nature & the valley. Fast healing combos, huge harvest yields, and living brambles.',
+    passiveText: '+40% Resource Yields • +14% Speed • Heal on 3rd Hit & Kills',
+    ultText: 'Summons a 7s Living Bramble Field that slows/damages foes and heals you.',
+    defaultSkills: { q: 'lance', e: 'barrier' },
+    bonus: { resourceMult: 0.40, pickupRadius: 0.40, speedMult: 0.14, atkSpeed: 0.16, comboHeal: 8, killHeal: 6 }
+  },
+  iron: {
+    id: 'iron',
+    name: 'Iron Architect',
+    element: 'Iron',
+    role: 'CONSTRUCTION',
+    icon: '⚙️',
+    color: '#adb5bd',
+    accent: '#f8f9fa',
+    primaryName: 'Steel Thrust',
+    ultName: 'Iron Bastion',
+    ultIcon: '🏗️',
+    summary: 'Master builder & battlefield engineer. Cheaper Camp builds, stronger extractors, and turret mastery.',
+    passiveText: '-20% Camp Build Costs • +20% Extractor Output • Auto-Turret Unlocked Lv 1',
+    ultText: 'Deploys 2 Overclocked Battle Turrets + grants a 35% Max HP Iron Shield.',
+    defaultSkills: { q: 'lance', e: 'turret' },
+    bonus: { critChance: 0.12, buildCostMult: 0.80, passiveOutputMult: 1.20, unlockTurretEarly: true }
+  }
+};
+
+EC.CLASS_ORDER = ['fire', 'water', 'earth', 'wood', 'iron'];
+
+// Elemental variants for Q (Piercing Elementball), Dash, and E (Elemental Shield)
+EC.ELEMENT_KIT = {
+  fire: {
+    ballName: 'Fireball', ballIcon: '🔥', ballColor: '#ff6b35', ballCore: '#fff3b0',
+    ballDesc: 'Hurls a blazing piercing Fireball. Tipper hits erupt with +35% crit burn!',
+    dashName: 'Flame Dash', dashColor: '#ff6b35',
+    shieldName: 'Flame Shield', shieldIcon: '🔥', shieldColor: '#ff6b35', parryLabel: '🔥 FLAME PARRY!'
+  },
+  water: {
+    ballName: 'Waterball', ballIcon: '💧', ballColor: '#48cae4', ballCore: '#e0fbfc',
+    ballDesc: 'Launches a surging piercing Waterball that slows every foe it passes through.',
+    dashName: 'Tidal Dash', dashColor: '#48cae4',
+    shieldName: 'Aqua Shield', shieldIcon: '💧', shieldColor: '#48cae4', parryLabel: '💧 TIDAL PARRY!'
+  },
+  earth: {
+    ballName: 'Earthball', ballIcon: '🪨', ballColor: '#c77dff', ballCore: '#f3d9fa',
+    ballDesc: 'Hurls a heavy piercing Earthball with crushing knockback and extended stun.',
+    dashName: 'Quake Dash', dashColor: '#c77dff',
+    shieldName: 'Stone Shield', shieldIcon: '🪨', shieldColor: '#c77dff', parryLabel: '🪨 QUAKE PARRY!'
+  },
+  wood: {
+    ballName: 'Woodball', ballIcon: '🌿', ballColor: '#52b788', ballCore: '#d8f3dc',
+    ballDesc: 'Fires a living piercing Woodball that slows foes and restores +5 HP per hit.',
+    dashName: 'Briar Dash', dashColor: '#52b788',
+    shieldName: 'Briar Shield', shieldIcon: '🌿', shieldColor: '#52b788', parryLabel: '🌿 THORN PARRY!'
+  },
+  iron: {
+    ballName: 'Ironball', ballIcon: '⚙️', ballColor: '#adb5bd', ballCore: '#ffffff',
+    ballDesc: 'Fires a high-velocity piercing Ironball with extra armor-piercing crit impact.',
+    dashName: 'Piston Dash', dashColor: '#adb5bd',
+    shieldName: 'Steel Shield', shieldIcon: '⚙️', shieldColor: '#ced4da', parryLabel: '⚙️ STEEL PARRY!'
+  }
+};
+
+EC.getElementKit = function (classId) {
+  return EC.ELEMENT_KIT[classId] || EC.ELEMENT_KIT.fire;
+};
+
+EC.getClassDef = function (classId) {
+  return EC.CLASSES[classId] || EC.CLASSES.fire;
+};
+
+EC.getBuildingCost = function (buildingId, currentLv, save) {
+  const b = EC.BUILDINGS[buildingId];
+  if (!b || currentLv >= b.maxLevel) return null;
+  const raw = b.costs[currentLv];
+  if (!raw) return null;
+  const cls = EC.getClassDef(save && save.classId);
+  const mult = (cls.bonus && cls.bonus.buildCostMult) ? cls.bonus.buildCostMult : 1.0;
+  return {
+    wood: Math.round(raw.wood * mult),
+    iron: Math.round(raw.iron * mult),
+    shards: Math.round(raw.shards * mult)
+  };
+};
 
 // Warden Level XP curve (fast, punchy early levels — zero grind)
 EC.xpForLevel = function (lv) {

@@ -6,6 +6,7 @@ window.EC = window.EC || {};
 // ============================================================================
 EC.Survival = (function () {
   const BOSS_ROTATION = ['vex', 'lyra', 'bram', 'kael', 'malrik'];
+  const MAX_WAVE_ENEMIES = 256;
 
   function randomArenaPos(world) {
     const T = EC.TILE_SIZE;
@@ -106,20 +107,24 @@ EC.Survival = (function () {
       game.activeBoss = boss;
       game.effects.push({ type: 'ring', x: boss.x, y: boss.y, radius: 16, maxRadius: 110, color: ch.color, life: 0.45, maxLife: 0.45 });
 
-      const addCount = Math.min(4, 2 + Math.floor(waveNum / 10));
+      const addCount = Math.min(MAX_WAVE_ENEMIES - 1, Math.round(4 * Math.pow(1.32, waveNum - 4)));
+      const addRingStep = Math.max(1, Math.ceil(addCount / 40));
       for (let i = 0; i < addCount; i++) {
         const p = edgeSpawnPos(game.world, i + 1, addCount + 1);
         const kind = i % 2 === 0 ? 'scout' : 'striker';
         const e = EC.AI.createEnemy(kind, p.x, p.y, tier);
         game.enemies.push(e);
-        game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: 44, color: '#ff4d6d', life: 0.3, maxLife: 0.3 });
+        if (i % addRingStep === 0) {
+          game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: 44, color: '#ff4d6d', life: 0.3, maxLife: 0.3 });
+        }
       }
       sv.waveTotal = 1 + addCount;
       EC.Audio.play('boss_horn');
       EC.Audio.setIntensity('boss');
       game.showBanner(`💀 BOSS WAVE ${waveNum}: ${ch.name.toUpperCase()}`, ch.title, ch.color);
     } else {
-      const count = 3 + Math.min(11, Math.floor(waveNum * 1.15));
+      const count = Math.min(MAX_WAVE_ENEMIES, Math.round(4 * Math.pow(1.38, waveNum - 1)));
+      const ringStep = Math.max(1, Math.ceil(count / 40));
       const pool = ['scout', 'striker'];
       if (waveNum >= 2) pool.push('brute');
       if (waveNum >= 3) pool.push('rival');
@@ -139,7 +144,9 @@ EC.Survival = (function () {
           e.hp = e.maxHp;
         }
         game.enemies.push(e);
-        game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: 44, color: '#ff4d6d', life: 0.3, maxLife: 0.3 });
+        if (i % ringStep === 0) {
+          game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: 44, color: '#ff4d6d', life: 0.3, maxLife: 0.3 });
+        }
       }
       sv.waveTotal = count;
       EC.Audio.play('beacon');

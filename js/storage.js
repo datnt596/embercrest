@@ -5,19 +5,23 @@ EC.LEGACY_SAVE_KEY = 'embercrest_save_v1';
 EC.PROFILES_INDEX_KEY = 'embercrest_profiles_v2';
 EC.SLOT_KEY_PREFIX = 'embercrest_slot_';
 EC.MAX_PROFILE_SLOTS = 6;
-EC.PROFILE_BADGES = ['🔥', '⚔️', '🛡️', '⚡', '💎', '👑', '🏹', '🌙'];
+EC.PROFILE_BADGES = ['🔥', '💧', '🪨', '🌿', '⚙️', '⚔️', '🛡️', '👑'];
 
 EC.createDefaultSave = function (meta = {}) {
   const buildings = {};
   for (const id of Object.keys(EC.BUILDINGS)) {
     buildings[id] = EC.BUILDINGS[id].startLevel;
   }
+  const classId = (meta.classId && EC.CLASSES && EC.CLASSES[meta.classId]) ? meta.classId : 'fire';
+  const clsDef = EC.getClassDef ? EC.getClassDef(classId) : { icon: '🔥', defaultSkills: { q: 'lance', e: 'barrier' } };
   const now = Date.now();
   return {
     version: 2,
     profileId: meta.profileId || 'slot_1',
     profileName: meta.profileName || 'Warden 1',
-    profileBadge: meta.profileBadge || '🔥',
+    profileBadge: meta.profileBadge || clsDef.icon || '🔥',
+    classId,
+    classChosen: meta.classChosen !== undefined ? !!meta.classChosen : false,
     createdAt: meta.createdAt || now,
     lastPlayedAt: now,
     level: 1,
@@ -25,7 +29,7 @@ EC.createDefaultSave = function (meta = {}) {
     resources: { wood: 30, iron: 20, shards: 10 },
     pendingHarvest: { wood: 0, iron: 0, shards: 0 },
     buildings,
-    equippedSkills: { q: 'lance', e: 'barrier' },
+    equippedSkills: { ...(clsDef.defaultSkills || { q: 'lance', e: 'barrier' }) },
     discoveredRelics: [],
     equippedRelics: [],
     claimedBeacons: [],
@@ -88,6 +92,8 @@ EC.Storage = (function () {
       profileBadge: sanitizeBadge(
         fallbackMeta.profileBadge !== undefined ? fallbackMeta.profileBadge : parsed.profileBadge
       ),
+      classId: (parsed.classId && EC.CLASSES && EC.CLASSES[parsed.classId]) ? parsed.classId : (fallbackMeta.classId || 'fire'),
+      classChosen: parsed.classChosen !== undefined ? !!parsed.classChosen : hasMeaningfulProgress(parsed),
       level: Math.max(1, Number(parsed.level) || 1),
       xp: Math.max(0, Number(parsed.xp) || 0),
       resources: { ...def.resources, ...(parsed.resources || {}) },
@@ -278,6 +284,7 @@ EC.Storage = (function () {
           id: meta.id,
           name: meta.name,
           badge: meta.badge,
+          classId: data.classId || 'fire',
           createdAt: meta.createdAt,
           lastPlayedAt: raw ? (data.lastPlayedAt || meta.lastPlayedAt) : meta.lastPlayedAt,
           isActive: meta.id === index.activeSlotId,
@@ -340,25 +347,30 @@ EC.Storage = (function () {
       return ok;
     },
 
-    createProfile(name, badge) {
+    createProfile(name, badge, classId = 'fire') {
       const { index } = ensureIndex();
       if (index.slots.length >= EC.MAX_PROFILE_SLOTS) {
         return { ok: false, error: `Maximum of ${EC.MAX_PROFILE_SLOTS} profiles reached.` };
       }
 
       const id = generateSlotId(index);
+      const validClass = (EC.CLASSES && EC.CLASSES[classId]) ? classId : 'fire';
+      const clsDef = EC.getClassDef(validClass);
       const cleanName = sanitizeName(name, nextDefaultName(index));
-      const cleanBadge = sanitizeBadge(badge || EC.PROFILE_BADGES[index.slots.length % EC.PROFILE_BADGES.length]);
+      const cleanBadge = sanitizeBadge(badge || clsDef.icon);
       const save = EC.createDefaultSave({
         profileId: id,
         profileName: cleanName,
-        profileBadge: cleanBadge
+        profileBadge: cleanBadge,
+        classId: validClass,
+        classChosen: true
       });
 
       index.slots.push({
         id,
         name: cleanName,
         badge: cleanBadge,
+        classId: validClass,
         createdAt: save.createdAt,
         lastPlayedAt: save.lastPlayedAt
       });

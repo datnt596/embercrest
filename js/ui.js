@@ -10,6 +10,7 @@ EC.UI = (function () {
   let editingBadge = null;
   let confirmDeleteSlotId = null;
   let newProfileBadge = '🔥';
+  let newProfileClass = 'fire';
   let minimapCanvas = null;
   let minimapCtx = null;
   let minimapTick = 0;
@@ -73,14 +74,22 @@ EC.UI = (function () {
       minimapCtx.imageSmoothingEnabled = false;
     }
 
-    // Bind Title & HUD buttons
-    el.btnPlayFrontier.onclick = () => { EC.Audio.play('ui'); game.startFrontier(); };
-    el.btnTitleQuickClash.onclick = () => { EC.Audio.play('ui'); game.startQuickClash(); };
+    // Bind Title & HUD buttons (prompt Choose Your Element on brand-new unchosen profiles!)
+    const withClassCheck = (fn) => () => {
+      EC.Audio.play('ui');
+      if (!game.save.classChosen) {
+        showClassPicker(game, fn);
+      } else {
+        fn();
+      }
+    };
+    el.btnPlayFrontier.onclick = withClassCheck(() => game.startFrontier());
+    el.btnTitleQuickClash.onclick = withClassCheck(() => game.startQuickClash());
     if (el.btnTitleSurvival) {
-      el.btnTitleSurvival.onclick = () => { EC.Audio.play('ui'); game.startSurvival(); };
+      el.btnTitleSurvival.onclick = withClassCheck(() => game.startSurvival());
     }
     if (el.btnTitleDuel) {
-      el.btnTitleDuel.onclick = () => { EC.Audio.play('ui'); showDuelPicker(game); };
+      el.btnTitleDuel.onclick = withClassCheck(() => showDuelPicker(game));
     }
     if (el.btnTitleProfiles) {
       el.btnTitleProfiles.onclick = () => { EC.Audio.play('ui'); openModal('profiles'); };
@@ -141,14 +150,16 @@ EC.UI = (function () {
       el.btnTitleProfiles.textContent = `👤 PROFILES & SAVES (${slots.length}/${EC.MAX_PROFILE_SLOTS})`;
     }
 
-    const nameTag = `${s.profileBadge || '🔥'} ${(s.profileName || 'Warden 1').toUpperCase()}`;
+    const clsDef = EC.getClassDef(s.classId);
+    const nameTag = `${s.profileBadge || clsDef.icon} ${(s.profileName || 'Warden 1').toUpperCase()}`;
+    const clsTag = `${clsDef.icon} ${clsDef.element.toUpperCase()} (${clsDef.role})`;
     if (game.hasExistingSave || s.stats.playTimeSec > 5) {
       el.btnPlayFrontier.textContent = 'CONTINUE FRONTIER';
-      el.titleSaveInfo.textContent = `${nameTag} • LV ${s.level} • ${s.claimedBeacons.length}/5 BEACONS • ${s.defeatedChampions.length}/5 CHAMPIONS • ${formatPlayTime(s.stats.playTimeSec)}`;
+      el.titleSaveInfo.textContent = `${nameTag} • ${clsTag} • LV ${s.level} • ${s.claimedBeacons.length}/5 BEACONS • ${formatPlayTime(s.stats.playTimeSec)}`;
       el.titleSaveInfo.classList.remove('hidden');
     } else {
       el.btnPlayFrontier.textContent = 'PLAY FRONTIER';
-      el.titleSaveInfo.textContent = `${nameTag} • NEW FRONTIER PROFILE`;
+      el.titleSaveInfo.textContent = s.classChosen ? `${nameTag} • ${clsTag}` : `${nameTag} • CHOOSE YOUR ELEMENT ON START`;
       el.titleSaveInfo.classList.remove('hidden');
     }
   }
@@ -363,24 +374,41 @@ EC.UI = (function () {
       el.touchInteract.classList.add('hidden');
     }
 
-    // Action Bar Skills & Cooldowns
+    // Action Bar Skills & Cooldowns (element-flavored for Q Elementball, Dash & E Elemental Shield!)
+    const ekit = EC.getElementKit(s.classId);
     const qSkill = EC.SKILLS[s.equippedSkills.q || 'lance'];
     const eSkill = EC.SKILLS[s.equippedSkills.e || 'barrier'];
-    el.qIcon.textContent = qSkill.icon;
-    el.eIcon.textContent = eSkill.icon;
-    el.qName.textContent = qSkill.name.split(' ')[0];
-    el.eName.textContent = eSkill.name.split(' ')[0];
+    const qDisplayIcon = qSkill.id === 'lance' ? ekit.ballIcon : qSkill.icon;
+    const qDisplayName = qSkill.id === 'lance' ? ekit.ballName : qSkill.name.split(' ')[0];
+    const eDisplayIcon = eSkill.id === 'barrier' ? ekit.shieldIcon : eSkill.icon;
+    const eDisplayName = eSkill.id === 'barrier' ? ekit.shieldName.split(' ')[0] : eSkill.name.split(' ')[0];
+    el.qIcon.textContent = qDisplayIcon;
+    el.eIcon.textContent = eDisplayIcon;
+    el.qName.textContent = qDisplayName;
+    el.eName.textContent = eDisplayName;
+    if (el.btnSkillQ) el.btnSkillQ.title = `${qSkill.id === 'lance' ? ekit.ballName : qSkill.name} (Q)`;
+    if (el.btnSkillE) el.btnSkillE.title = `${eSkill.id === 'barrier' ? ekit.shieldName : eSkill.name} (E)`;
+    if (el.btnSkillDash) {
+      const dashLbl = el.btnSkillDash.querySelector('.skill-lbl');
+      if (dashLbl) dashLbl.textContent = ekit.dashName.split(' ')[0];
+      el.btnSkillDash.title = `${ekit.dashName} / Perfect Dodge (Shift / Right Click / K)`;
+    }
 
     setCooldownUI(el.cdQ, el.btnSkillQ, p.cdQ);
     setCooldownUI(el.cdE, el.btnSkillE, p.cdE);
     setCooldownUI(el.cdDash, el.btnSkillDash, p.dashCd);
 
     // Touch button icon sync
-    if (el.touchQ) el.touchQ.textContent = p.cdQ > 0 ? p.cdQ.toFixed(1) : qSkill.icon;
-    if (el.touchE) el.touchE.textContent = p.cdE > 0 ? p.cdE.toFixed(1) : eSkill.icon;
+    if (el.touchQ) el.touchQ.textContent = p.cdQ > 0 ? p.cdQ.toFixed(1) : qDisplayIcon;
+    if (el.touchE) el.touchE.textContent = p.cdE > 0 ? p.cdE.toFixed(1) : eDisplayIcon;
     if (el.touchDash) el.touchDash.textContent = p.dashCd > 0 ? p.dashCd.toFixed(1) : '💨';
 
-    // Ember Surge Bar
+    // Ember Surge / Class Ultimate Bar
+    const clsDef = EC.getClassDef(s.classId);
+    const ultIconEl = el.btnSkillR && el.btnSkillR.querySelector('.skill-ico');
+    if (ultIconEl) ultIconEl.textContent = clsDef.ultIcon || '🔥';
+    if (el.btnSkillR) el.btnSkillR.title = `${clsDef.ultName} Ultimate (R)`;
+    if (el.touchR) el.touchR.textContent = clsDef.ultIcon || '🔥';
     const surgePct = p.overdriveTimer > 0 ? (p.overdriveTimer / p.stats.overdriveDur) * 100 : p.surge;
     el.surgeFill.style.height = `${Math.min(100, surgePct)}%`;
     el.surgeText.textContent = p.overdriveTimer > 0 ? 'MAX' : `${Math.floor(p.surge)}%`;
@@ -544,17 +572,20 @@ EC.UI = (function () {
     let html = '';
 
     if (activeTab === 'camp') {
+      const cls = EC.getClassDef(s.classId);
+      const ironNote = (cls.bonus && cls.bonus.buildCostMult < 1) ? `<span style="color:#95d5b2">⚙️ Iron Architect: -20% Costs</span>` : '';
       const resBar = `<div class="modal-res-strip">
         <span>🪵 Wood: <b>${s.resources.wood}</b></span>
         <span>⚙️ Iron: <b>${s.resources.iron}</b></span>
         <span>💎 Shards: <b>${s.resources.shards}</b></span>
+        ${ironNote}
         ${g.mode === 'frontier' ? `<button class="btn-mini" id="btnFastTravelCamp">🔥 Recall to Camp</button>` : ''}
       </div>`;
       html += resBar + '<div class="card-grid">';
       for (const b of Object.values(EC.BUILDINGS)) {
         const lv = s.buildings[b.id] || 0;
         const maxed = lv >= b.maxLevel;
-        const nextCost = maxed ? null : b.costs[lv];
+        const nextCost = maxed ? null : EC.getBuildingCost(b.id, lv, s);
         const canAfford = nextCost && s.resources.wood >= nextCost.wood && s.resources.iron >= nextCost.iron && s.resources.shards >= nextCost.shards;
         const currentNote = lv > 0 ? b.levelNotes[lv - 1] : 'Not built yet';
         const nextNote = maxed ? 'MAX LEVEL REACHED ★' : `Next: ${b.levelNotes[lv]}`;
@@ -585,6 +616,17 @@ EC.UI = (function () {
     } else if (activeTab === 'loadout') {
       const st = EC.Entities.computePlayerStats(s);
       const forgeLv = s.buildings.forge || 1;
+      const cls = EC.getClassDef(s.classId);
+      html += `<div class="class-banner" style="border-color:${cls.color}">
+        <div class="class-banner-head">
+          <span class="class-banner-ico">${cls.icon}</span>
+          <div>
+            <div class="class-banner-title" style="color:${cls.color}">${cls.name.toUpperCase()} — ${cls.element.toUpperCase()} (${cls.role})</div>
+            <div class="class-banner-sub">Primary: <b>${cls.primaryName}</b> • Ultimate [R]: <b>${cls.ultName}</b></div>
+          </div>
+        </div>
+        <div class="class-banner-passive">${cls.passiveText}</div>
+      </div>`;
       html += `<div class="stats-strip">
         <div><span>Max HP</span><b>${st.maxHp}</b></div>
         <div><span>Attack</span><b>${st.attack}</b></div>
@@ -594,20 +636,24 @@ EC.UI = (function () {
         <div><span>Counter</span><b>${Math.round(st.counterMult * 100)}%</b></div>
       </div>`;
 
+      const ekit = EC.getElementKit(s.classId);
       ['q', 'e'].forEach(slot => {
         html += `<h3 class="section-heading">${slot === 'q' ? '⚡ Offense Skill [Q]' : '🛡️ Tactical Skill [E]'}</h3><div class="card-grid three">`;
         for (const sk of Object.values(EC.SKILLS).filter(x => x.slot === slot)) {
-          const unlocked = forgeLv >= sk.unlockForgeLv;
+          const unlocked = forgeLv >= sk.unlockForgeLv || (sk.id === 'turret' && cls.bonus && cls.bonus.unlockTurretEarly);
           const equipped = s.equippedSkills[slot] === sk.id;
+          const sIcon = sk.id === 'lance' ? ekit.ballIcon : (sk.id === 'barrier' ? ekit.shieldIcon : sk.icon);
+          const sName = sk.id === 'lance' ? ekit.ballName : (sk.id === 'barrier' ? ekit.shieldName : sk.name);
+          const sDesc = sk.id === 'lance' ? ekit.ballDesc : sk.desc;
           html += `<div class="game-card ${equipped ? 'equipped' : ''} ${unlocked ? '' : 'locked'}">
             <div class="card-head">
-              <span class="card-icon">${sk.icon}</span>
+              <span class="card-icon">${sIcon}</span>
               <div>
-                <div class="card-name">${sk.name}</div>
+                <div class="card-name">${sName}</div>
                 <div class="card-sub">Cooldown ${sk.cooldown}s</div>
               </div>
             </div>
-            <p class="card-desc">${sk.desc}</p>
+            <p class="card-desc">${sDesc}</p>
             ${unlocked
               ? `<button class="btn-card ${equipped ? 'maxed' : 'can'}" data-equip-skill="${sk.id}" data-slot="${slot}">${equipped ? '✓ EQUIPPED' : 'EQUIP SKILL'}</button>`
               : `<button class="btn-card" disabled>🔒 Requires Ember Forge Lv ${sk.unlockForgeLv}</button>`}
@@ -705,7 +751,7 @@ EC.UI = (function () {
                 <span class="profile-name">${escapeHtml(slot.name)}</span>
                 ${slot.isActive ? '<span class="profile-active-tag">ACTIVE</span>' : ''}
               </div>
-              <div class="profile-sub">LV ${slot.level} • ${slot.beacons}/5 Beacons • ${slot.champions}/5 Bosses • ${slot.relics}/8 Relics</div>
+              <div class="profile-sub">${EC.getClassDef(slot.classId).icon} ${EC.getClassDef(slot.classId).name} (${EC.getClassDef(slot.classId).role}) • LV ${slot.level} • ${slot.beacons}/5 Beacons</div>
               <div class="profile-time">⏱ ${formatPlayTime(slot.playTimeSec)} • Saved ${formatLastPlayed(slot.lastPlayedAt)}</div>
             </div>
           </div>`;
@@ -739,9 +785,20 @@ EC.UI = (function () {
 
       if (canAddMore) {
         html += `<div class="profile-panel">
-          <div class="section-heading" style="margin-top:0">CREATE NEW PROFILE</div>
+          <div class="section-heading" style="margin-top:0">CREATE NEW PROFILE (CHOOSE FIXED ELEMENT)</div>
+          <div class="class-mini-grid">
+            ${EC.CLASS_ORDER.map(cid => {
+              const c = EC.CLASSES[cid];
+              return `<button type="button" class="class-mini-btn ${cid === newProfileClass ? 'selected' : ''}" data-new-class="${cid}" style="--cls-col:${c.color}">
+                <span class="cm-ico">${c.icon}</span>
+                <span class="cm-name">${c.element}</span>
+                <span class="cm-role">${c.role}</span>
+              </button>`;
+            }).join('')}
+          </div>
+          <div class="class-mini-desc">${EC.getClassDef(newProfileClass).name}: ${EC.getClassDef(newProfileClass).summary}</div>
           <div class="profile-create-row">
-            <input type="text" id="inpNewProfileName" class="profile-input" maxlength="20" placeholder="New Warden name (e.g. EmberKnight)" />
+            <input type="text" id="inpNewProfileName" class="profile-input" maxlength="20" placeholder="New Warden name (e.g. TideMaster)" />
             <button class="btn-mini" id="btnCreateProfile">+ CREATE &amp; SWITCH</button>
           </div>
           <div class="badge-picker" data-badge-target="new">
@@ -828,7 +885,7 @@ EC.UI = (function () {
         const id = btn.dataset.upgrade;
         const b = EC.BUILDINGS[id];
         const lv = s.buildings[id] || 0;
-        const cost = b.costs[lv];
+        const cost = EC.getBuildingCost(id, lv, s);
         if (!cost || s.resources.wood < cost.wood || s.resources.iron < cost.iron || s.resources.shards < cost.shards) return;
         s.resources.wood -= cost.wood;
         s.resources.iron -= cost.iron;
@@ -987,6 +1044,15 @@ EC.UI = (function () {
       };
     });
 
+    el.modalBody.querySelectorAll('[data-new-class]').forEach(btn => {
+      btn.onclick = () => {
+        newProfileClass = btn.dataset.newClass;
+        newProfileBadge = EC.getClassDef(newProfileClass).icon;
+        EC.Audio.play('ui');
+        renderModal();
+      };
+    });
+
     el.modalBody.querySelectorAll('[data-new-badge]').forEach(btn => {
       btn.onclick = () => {
         newProfileBadge = btn.dataset.newBadge;
@@ -998,10 +1064,11 @@ EC.UI = (function () {
     if (btnCreateProfile) {
       btnCreateProfile.onclick = () => {
         const name = ($('inpNewProfileName') && $('inpNewProfileName').value) || '';
-        const res = g.createProfile(name, newProfileBadge);
+        const res = g.createProfile(name, newProfileBadge, newProfileClass);
         if (res.ok) {
           EC.Audio.play('beacon');
-          showToast(`✨ Created profile ${res.save.profileBadge} ${res.save.profileName}`);
+          const c = EC.getClassDef(newProfileClass);
+          showToast(`✨ Created ${c.icon} ${c.name} "${res.save.profileName}"`);
           renderModal();
         } else {
           showToast(`⚠️ ${res.error}`);
@@ -1143,6 +1210,59 @@ EC.UI = (function () {
         showToast(`Reset "${g.save.profileName}" save data.`);
       };
     }
+  }
+
+  function showClassPicker(game, onChosen) {
+    el.summaryOverlay.classList.remove('hidden');
+    let selected = game.save.classId || 'fire';
+
+    function renderPicker() {
+      const cur = EC.getClassDef(selected);
+      el.summaryContent.innerHTML = `
+        <div class="summary-badge" style="color:${cur.color}">CHOOSE YOUR ELEMENT</div>
+        <div class="summary-mode">FIXED STARTING CLASS FOR "${escapeHtml(game.save.profileName || 'Warden 1').toUpperCase()}"</div>
+        <div class="class-picker-grid">
+          ${EC.CLASS_ORDER.map(cid => {
+            const c = EC.CLASSES[cid];
+            return `<button type="button" class="class-pick-card ${cid === selected ? 'selected' : ''}" data-pick-class="${cid}" style="--cls-col:${c.color}">
+              <div class="cp-ico">${c.icon}</div>
+              <div class="cp-el">${c.element.toUpperCase()}</div>
+              <div class="cp-role">${c.role}</div>
+            </button>`;
+          }).join('')}
+        </div>
+        <div class="class-pick-detail" style="border-color:${cur.color}">
+          <div class="cpd-title" style="color:${cur.color}">${cur.icon} ${cur.name.toUpperCase()}</div>
+          <p class="cpd-desc">${cur.summary}</p>
+          <div class="cpd-line"><b>Primary:</b> ${cur.primaryName}</div>
+          <div class="cpd-line"><b>Passive:</b> ${cur.passiveText}</div>
+          <div class="cpd-line"><b>Ultimate [R]:</b> ${cur.ultName} — ${cur.ultText}</div>
+        </div>
+        <div class="summary-actions">
+          <button class="btn-primary" id="btnConfirmClass">LOCK IN ${cur.element.toUpperCase()} &amp; START</button>
+          <button class="btn-secondary" id="btnCancelClass">BACK</button>
+        </div>
+      `;
+
+      el.summaryContent.querySelectorAll('[data-pick-class]').forEach(btn => {
+        btn.onclick = () => {
+          selected = btn.dataset.pickClass;
+          EC.Audio.play('ui');
+          renderPicker();
+        };
+      });
+      $('btnConfirmClass').onclick = () => {
+        EC.Audio.play('beacon');
+        game.setActiveClass(selected);
+        hideSummary();
+        if (onChosen) onChosen();
+      };
+      $('btnCancelClass').onclick = () => {
+        EC.Audio.play('ui');
+        hideSummary();
+      };
+    }
+    renderPicker();
   }
 
   function flashTransition() {
