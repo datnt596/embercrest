@@ -52,7 +52,7 @@ EC.UI = (function () {
 
     // Collect key DOM elements
     [
-      'titleOverlay', 'titleSaveInfo', 'btnPlayFrontier', 'btnTitleQuickClash', 'btnTitleProfiles',
+      'titleOverlay', 'titleSaveInfo', 'btnPlayFrontier', 'btnTitleQuickClash', 'btnTitleSurvival', 'btnTitleDuel', 'btnTitleProfiles',
       'hudLayer', 'hudLevel', 'hudProfile', 'hudXpFill', 'hudHpText', 'hudHpFill', 'hudShieldFill',
       'resWood', 'resIron', 'resShards', 'hudSector', 'hudPendingBadge',
       'bossBarWrap', 'bossName', 'bossTitle', 'bossHpFill',
@@ -76,6 +76,12 @@ EC.UI = (function () {
     // Bind Title & HUD buttons
     el.btnPlayFrontier.onclick = () => { EC.Audio.play('ui'); game.startFrontier(); };
     el.btnTitleQuickClash.onclick = () => { EC.Audio.play('ui'); game.startQuickClash(); };
+    if (el.btnTitleSurvival) {
+      el.btnTitleSurvival.onclick = () => { EC.Audio.play('ui'); game.startSurvival(); };
+    }
+    if (el.btnTitleDuel) {
+      el.btnTitleDuel.onclick = () => { EC.Audio.play('ui'); showDuelPicker(game); };
+    }
     if (el.btnTitleProfiles) {
       el.btnTitleProfiles.onclick = () => { EC.Audio.play('ui'); openModal('profiles'); };
     }
@@ -86,8 +92,8 @@ EC.UI = (function () {
     el.btnHudQuickClash.onclick = () => {
       EC.Audio.play('ui');
       if (game.mode === 'sector_arena') game.leaveSectorArena(false);
-      else if (game.mode === 'quickclash') game.returnToCamp();
-      else game.startQuickClash();
+      else if (game.mode === 'quickclash' || game.mode === 'survival' || game.mode === 'duel') game.returnToCamp();
+      else showModeSelector(game);
     };
     el.btnOpenSettings.onclick = () => { EC.Audio.play('ui'); openModal('settings'); };
     el.btnCloseModal.onclick = () => { EC.Audio.play('ui'); closeModal(); };
@@ -218,9 +224,13 @@ EC.UI = (function () {
     el.resShards.textContent = s.resources.shards;
 
     // Sector & Pending Passive Supply Badge
-    const inArena = game.mode === 'quickclash' || game.mode === 'sector_arena';
+    const inArena = game.mode === 'quickclash' || game.mode === 'sector_arena' || game.mode === 'survival' || game.mode === 'duel';
     if (game.mode === 'quickclash') {
       el.hudSector.textContent = 'QUICK CLASH ARENA';
+    } else if (game.mode === 'survival') {
+      el.hudSector.textContent = 'ENDLESS SURVIVAL';
+    } else if (game.mode === 'duel') {
+      el.hudSector.textContent = '1V1 DUEL ARENA';
     } else if (game.mode === 'sector_arena' && game.sectorArena) {
       el.hudSector.textContent = `${game.sectorArena.sector.name} ARENA`;
     } else if (game.activeSectorId && game.activeSectorId !== 'camp') {
@@ -229,10 +239,10 @@ EC.UI = (function () {
       el.hudSector.textContent = game.currentSectorName;
     }
     el.btnOpenCamp.textContent = inArena ? 'KIT' : 'CAMP';
-    el.btnHudQuickClash.textContent = inArena ? 'LEAVE' : 'CLASH';
+    el.btnHudQuickClash.textContent = inArena ? 'LEAVE' : 'MODES';
     el.btnHudQuickClash.title = game.mode === 'sector_arena'
       ? 'Leave Arena & return to Overworld'
-      : (game.mode === 'quickclash' ? 'Return to Hearth Camp' : 'Jump into an instant 2-minute clash');
+      : (inArena ? 'Return to Hearth Camp' : 'Choose Arena Mode (Quick Clash, Endless Survival, 1v1 Duel)');
     const pend = s.pendingHarvest.wood + s.pendingHarvest.iron + s.pendingHarvest.shards;
     if (pend > 0 && game.mode === 'frontier') {
       el.hudPendingBadge.classList.remove('hidden');
@@ -275,6 +285,34 @@ EC.UI = (function () {
         el.qcBarPlayer.style.width = `${((qc.round - 1) / qc.maxRounds) * 100}%`;
         el.qcBarRival.style.width = '0%';
       }
+    } else if (game.mode === 'survival' && game.survival) {
+      const sv = game.survival;
+      const alive = game.enemies.filter(e => !e.dead).length;
+      const secs = Math.floor(sv.elapsed);
+      const m = Math.floor(secs / 60);
+      const ss = String(secs % 60).padStart(2, '0');
+      el.qcBarWrap.classList.remove('hidden');
+      el.qcModeTitle.textContent = sv.bossWave ? `💀 SURVIVAL BOSS WAVE ${sv.wave}` : `🔥 SURVIVAL WAVE ${Math.max(1, sv.wave)}`;
+      el.qcTimer.textContent = `${m}:${ss}`;
+      const best = Math.max(s.stats.bestSurvivalWave || 0, sv.wave);
+      el.qcScoreText.textContent = sv.wave === 0
+        ? `PREPARING WAVE 1... • BEST: W${best}`
+        : `FOES LEFT: ${alive} • KILLS: ${sv.kills} • BEST: W${best}`;
+      const pct = sv.waveTotal > 0 ? Math.max(0, Math.min(100, ((sv.waveTotal - alive) / sv.waveTotal) * 100)) : 0;
+      el.qcBarPlayer.style.width = `${pct}%`;
+      el.qcBarRival.style.width = '0%';
+    } else if (game.mode === 'duel' && game.duel) {
+      const d = game.duel;
+      const secs = Math.floor(d.roundElapsed);
+      const m = Math.floor(secs / 60);
+      const ss = String(secs % 60).padStart(2, '0');
+      const shortName = d.champion.name.split(' ')[0].toUpperCase();
+      el.qcBarWrap.classList.remove('hidden');
+      el.qcModeTitle.textContent = `⚔️ 1V1 DUEL • ROUND ${d.round}/${d.maxRounds}`;
+      el.qcTimer.textContent = `${m}:${ss}`;
+      el.qcScoreText.textContent = `YOU ${d.playerWins}  vs  ${shortName} ${d.rivalWins} (FIRST TO ${d.winsNeeded})`;
+      el.qcBarPlayer.style.width = `${(d.playerWins / d.winsNeeded) * 100}%`;
+      el.qcBarRival.style.width = `${(d.rivalWins / d.winsNeeded) * 100}%`;
     } else if (game.mode === 'sector_arena' && game.sectorArena && !game.activeBoss) {
       const sa = game.sectorArena;
       const alive = game.enemies.filter(e => !e.dead).length;
@@ -432,6 +470,25 @@ EC.UI = (function () {
       ctx.beginPath();
       ctx.arc(w.campX * sx, w.campY * sy, 14, 0, Math.PI * 2);
       ctx.stroke();
+    } else if (game.mode === 'survival' && game.survival) {
+      ctx.strokeStyle = '#e63946';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, 4, W - 8, H - 8);
+      for (const o of (game.survival.orbs || [])) {
+        ctx.fillStyle = o.kind === 'heal' ? '#52b788' : '#ffd166';
+        ctx.fillRect(o.x * sx - 2.5, o.y * sy - 2.5, 5, 5);
+      }
+    } else if (game.mode === 'duel' && game.duel) {
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, 4, W - 8, H - 8);
+      ctx.beginPath();
+      ctx.arc(w.campX * sx, w.campY * sy, 18, 0, Math.PI * 2);
+      ctx.stroke();
+      if (game.duel.orb) {
+        ctx.fillStyle = '#ffd166';
+        ctx.fillRect(game.duel.orb.x * sx - 3, game.duel.orb.y * sy - 3, 6, 6);
+      }
     } else if (game.quickClash) {
       // Quick Clash arena radar
       if (game.quickClash.beacon) {
@@ -590,6 +647,8 @@ EC.UI = (function () {
         <div><span>Eliminations</span><b>${s.stats.kills || 0}</b></div>
         <div><span>Perfect Dodges</span><b>${s.stats.perfectDodges || 0}</b></div>
         <div><span>Quick Clashes Won</span><b>${s.stats.quickClashesWon || 0}</b></div>
+        <div><span>Best Survival Wave</span><b>W${s.stats.bestSurvivalWave || 0}</b></div>
+        <div><span>1v1 Duels Won</span><b>${s.stats.duelsWon || 0}</b></div>
       </div>`;
 
       html += `<h3 class="section-heading">👑 Rival Champions</h3><div class="card-grid">`;
@@ -1164,6 +1223,149 @@ EC.UI = (function () {
     $('btnTakeBreak').onclick = () => { EC.Audio.play('ui'); game.returnToTitleAndSave(); };
   }
 
+  // --- IN-GAME ARENA MODE SELECTOR ---
+  function showModeSelector(game) {
+    const s = game.save;
+    el.summaryOverlay.classList.remove('hidden');
+    el.summaryContent.innerHTML = `
+      <div class="summary-badge win">CHOOSE GAME MODE</div>
+      <div class="summary-mode">ALL REWARDS &amp; XP CARRY OVER TO YOUR FRONTIER SAVE</div>
+      <div class="mode-picker-grid">
+        <button class="mode-choice-card" id="btnPickQuickClash">
+          <span class="mode-choice-icon">⚡</span>
+          <span class="mode-choice-name">QUICK CLASH</span>
+          <span class="mode-choice-desc">2-min rotating arena skirmishes (Beacon, Crates, Showdown).</span>
+          <span class="mode-choice-stat">WINS: ${s.stats.quickClashesWon || 0}</span>
+        </button>
+        <button class="mode-choice-card" id="btnPickSurvival">
+          <span class="mode-choice-icon">🔥</span>
+          <span class="mode-choice-name">ENDLESS SURVIVAL</span>
+          <span class="mode-choice-desc">Infinite escalating horde waves with a Boss every 5 waves.</span>
+          <span class="mode-choice-stat">BEST: WAVE ${s.stats.bestSurvivalWave || 0}</span>
+        </button>
+        <button class="mode-choice-card" id="btnPickDuel">
+          <span class="mode-choice-icon">⚔️</span>
+          <span class="mode-choice-name">1V1 DUEL</span>
+          <span class="mode-choice-desc">Best-of-3 pure showdown against any Rival Champion.</span>
+          <span class="mode-choice-stat">WINS: ${s.stats.duelsWon || 0} • STREAK: ${s.stats.duelWinStreak || 0}</span>
+        </button>
+      </div>
+      <div class="summary-actions">
+        <button class="btn-secondary" id="btnCloseModePicker">CANCEL</button>
+      </div>
+    `;
+    $('btnPickQuickClash').onclick = () => { EC.Audio.play('ui'); game.startQuickClash(); };
+    $('btnPickSurvival').onclick = () => { EC.Audio.play('ui'); game.startSurvival(); };
+    $('btnPickDuel').onclick = () => { EC.Audio.play('ui'); showDuelPicker(game); };
+    $('btnCloseModePicker').onclick = () => { EC.Audio.play('ui'); hideSummary(); };
+  }
+
+  // --- 1V1 DUEL OPPONENT PICKER ---
+  function showDuelPicker(game) {
+    el.summaryOverlay.classList.remove('hidden');
+    const s = game.save;
+    const cardsHtml = EC.Duel.CHAMPION_IDS.map((id, idx) => {
+      const ch = EC.CHAMPIONS[id];
+      return `<button class="duel-opp-card" data-duel-champ="${id}">
+        <div class="duel-opp-head">
+          <span class="duel-opp-name" style="color:${ch.color}">${ch.name}</span>
+          <span class="duel-opp-tier">TIER ${idx + 1}</span>
+        </div>
+        <div class="duel-opp-meta">${ch.title} • ${ch.hp} HP</div>
+      </button>`;
+    }).join('');
+
+    el.summaryContent.innerHTML = `
+      <div class="summary-badge win">⚔️ 1V1 DUEL — BEST OF 3</div>
+      <div class="summary-mode">SELECT YOUR OPPONENT • WINS: ${s.stats.duelsWon || 0} • STREAK: ${s.stats.duelWinStreak || 0}</div>
+      <div class="duel-roster-grid">${cardsHtml}</div>
+      <div class="summary-actions">
+        <button class="btn-duel" id="btnDuelRandom">🎲 RANDOM OPPONENT</button>
+        <button class="btn-secondary" id="btnCloseDuelPicker">BACK</button>
+      </div>
+    `;
+
+    el.summaryContent.querySelectorAll('[data-duel-champ]').forEach(btn => {
+      btn.onclick = () => {
+        EC.Audio.play('ui');
+        game.startDuel(btn.dataset.duelChamp);
+      };
+    });
+    $('btnDuelRandom').onclick = () => { EC.Audio.play('ui'); game.startDuel('random'); };
+    $('btnCloseDuelPicker').onclick = () => { EC.Audio.play('ui'); hideSummary(); };
+  }
+
+  // --- ENDLESS SURVIVAL SUMMARY ---
+  function showSurvivalSummary(game, info) {
+    el.summaryOverlay.classList.remove('hidden');
+    const passiveLine = (info.passive.wood + info.passive.iron + info.passive.shards > 0)
+      ? `<div class="summary-passive">🏗️ Camp Extractors &amp; Claimed Turf Bonus: +${info.passive.wood}🪵 +${info.passive.iron}⚙️ +${info.passive.shards}💎</div>`
+      : '';
+    const recordTag = info.isNewRecord ? ' ★ NEW RECORD!' : '';
+
+    el.summaryContent.innerHTML = `
+      <div class="summary-badge ${info.wave >= 5 ? 'win' : 'draw'}">SURVIVAL COMPLETE</div>
+      <div class="summary-mode">REACHED WAVE ${info.wave}${recordTag} • BEST: WAVE ${info.bestWave} • ${info.durationSec}S</div>
+      <div class="summary-stats">
+        <div><span>WAVE</span><b>${info.wave}</b></div>
+        <div><span>KILLS</span><b>${info.kills}</b></div>
+        <div><span>DODGES</span><b>${info.perfectDodges}</b></div>
+        <div><span>XP GAINED</span><b>+${info.reward.xp}</b></div>
+      </div>
+      <div class="summary-rewards">
+        <span>🪵 +${info.reward.wood}</span>
+        <span>⚙️ +${info.reward.iron}</span>
+        <span>💎 +${info.reward.shards}</span>
+      </div>
+      ${passiveLine}
+      <p class="summary-note">All loot &amp; XP banked to your Frontier profile.</p>
+      <div class="summary-actions">
+        <button class="btn-survival" id="btnSurvivalAgain">🔥 PLAY SURVIVAL AGAIN</button>
+        <button class="btn-secondary" id="btnSurvivalCamp">RETURN TO HEARTH CAMP</button>
+        <button class="btn-calm" id="btnSurvivalTitle">SAVE &amp; RETURN TO TITLE</button>
+      </div>
+    `;
+
+    $('btnSurvivalAgain').onclick = () => { EC.Audio.play('ui'); game.startSurvival(); };
+    $('btnSurvivalCamp').onclick = () => { EC.Audio.play('ui'); game.returnToCamp(); };
+    $('btnSurvivalTitle').onclick = () => { EC.Audio.play('ui'); game.returnToTitleAndSave(); };
+  }
+
+  // --- 1V1 DUEL SUMMARY ---
+  function showDuelSummary(game, info) {
+    el.summaryOverlay.classList.remove('hidden');
+    const passiveLine = (info.passive.wood + info.passive.iron + info.passive.shards > 0)
+      ? `<div class="summary-passive">🏗️ Camp Extractors &amp; Claimed Turf Bonus: +${info.passive.wood}🪵 +${info.passive.iron}⚙️ +${info.passive.shards}💎</div>`
+      : '';
+
+    el.summaryContent.innerHTML = `
+      <div class="summary-badge ${info.won ? 'win' : 'draw'}">${info.won ? '1V1 VICTORY!' : 'DEFEATED'}</div>
+      <div class="summary-mode">VS ${info.champion.name.toUpperCase()} • SCORE ${info.playerWins} - ${info.rivalWins} • ${info.durationSec}S</div>
+      <div class="summary-stats">
+        <div><span>ROUNDS</span><b>${info.playerWins} - ${info.rivalWins}</b></div>
+        <div><span>DODGES</span><b>${info.perfectDodges}</b></div>
+        <div><span>STREAK</span><b>${info.winStreak} (BEST ${info.bestStreak})</b></div>
+        <div><span>XP GAINED</span><b>+${info.reward.xp}</b></div>
+      </div>
+      <div class="summary-rewards">
+        <span>🪵 +${info.reward.wood}</span>
+        <span>⚙️ +${info.reward.iron}</span>
+        <span>💎 +${info.reward.shards}</span>
+      </div>
+      ${passiveLine}
+      <p class="summary-note">Rewards banked to your Frontier save.</p>
+      <div class="summary-actions">
+        <button class="btn-duel" id="btnDuelRematch">⚔️ REMATCH ${info.champion.name.split(' ')[0].toUpperCase()}</button>
+        <button class="btn-primary" id="btnDuelChangeOpp">CHANGE OPPONENT</button>
+        <button class="btn-secondary" id="btnDuelCamp">RETURN TO HEARTH CAMP</button>
+      </div>
+    `;
+
+    $('btnDuelRematch').onclick = () => { EC.Audio.play('ui'); game.startDuel(info.champion.id); };
+    $('btnDuelChangeOpp').onclick = () => { EC.Audio.play('ui'); showDuelPicker(game); };
+    $('btnDuelCamp').onclick = () => { EC.Audio.play('ui'); game.returnToCamp(); };
+  }
+
   // --- RESPONSIVE MOBILE TOUCH CONTROLS ---
   function updateTouchVisibility() {
     if (!gameRef || !el.touchLayer) return;
@@ -1273,6 +1475,10 @@ EC.UI = (function () {
     showToast,
     flashTransition,
     showSectorArenaSummary,
-    showQuickClashSummary
+    showQuickClashSummary,
+    showModeSelector,
+    showDuelPicker,
+    showSurvivalSummary,
+    showDuelSummary
   };
 })();

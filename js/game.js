@@ -7,7 +7,7 @@ EC.Game = (function () {
     ctx: null,
     save: null,
     world: null,
-    mode: 'title', // 'title' | 'frontier' | 'sector_arena' | 'quickclash'
+    mode: 'title', // 'title' | 'frontier' | 'sector_arena' | 'quickclash' | 'survival' | 'duel'
     paused: false,
     player: null,
     enemies: [],
@@ -22,6 +22,8 @@ EC.Game = (function () {
     activeBoss: null,
     quickClash: null,
     sectorArena: null,
+    survival: null,
+    duel: null,
     overworldReturnPos: null,
     nearbyInteract: null,
     banner: null,
@@ -96,6 +98,8 @@ EC.Game = (function () {
     game.world = EC.World.createFrontierWorld(game.save);
     game.quickClash = null;
     game.sectorArena = null;
+    game.survival = null;
+    game.duel = null;
     game.enemies = [];
     game.projectiles = [];
     game.turrets = [];
@@ -145,7 +149,29 @@ EC.Game = (function () {
     EC.UI.hideSummary();
     EC.UI.closeModal();
     game.paused = false;
+    game.survival = null;
+    game.duel = null;
     EC.QuickClash.start(game, forcedModeId);
+  }
+
+  function startSurvival() {
+    EC.Audio.unlock();
+    EC.UI.hideTitle();
+    EC.UI.hideSummary();
+    EC.UI.closeModal();
+    EC.UI.flashTransition();
+    game.paused = false;
+    EC.Survival.start(game);
+  }
+
+  function startDuel(championId) {
+    EC.Audio.unlock();
+    EC.UI.hideTitle();
+    EC.UI.hideSummary();
+    EC.UI.closeModal();
+    EC.UI.flashTransition();
+    game.paused = false;
+    EC.Duel.start(game, championId);
   }
 
   function returnToCamp() {
@@ -367,6 +393,8 @@ EC.Game = (function () {
     game.world = EC.World.createSectorArenaWorld(sec.id);
     game.mode = 'sector_arena';
     game.quickClash = null;
+    game.survival = null;
+    game.duel = null;
     game.activeSectorId = sec.id;
     game.engagedSectorId = sec.id;
     game.currentSectorName = `${sec.name} Arena`;
@@ -511,6 +539,7 @@ EC.Game = (function () {
 
   function damageEnemy(e, rawAmount, opts = {}) {
     if (e.dead) return;
+    if (game.mode === 'duel' && game.duel && game.duel.roundState !== 'fight') return;
     const vulnMult = e.vulnTimer > 0 ? 1.3 : 1.0;
     const dmg = Math.max(1, Math.round(rawAmount * vulnMult));
     e.hp -= dmg;
@@ -525,6 +554,8 @@ EC.Game = (function () {
     }
 
     if (game.quickClash) game.quickClash.damageDealt += dmg;
+    if (game.survival) game.survival.damageDealt += dmg;
+    if (game.duel) game.duel.damageDealt += dmg;
 
     EC.Audio.play(opts.crit ? 'crit' : 'hit');
     spawnParticles(e.x, e.y, opts.crit ? '#ffd166' : '#f8f9fa', opts.crit ? 8 : 5);
@@ -546,6 +577,8 @@ EC.Game = (function () {
   function onEnemyKilled(e) {
     game.save.stats.kills = (game.save.stats.kills || 0) + 1;
     if (game.quickClash) game.quickClash.kills++;
+    if (game.mode === 'survival') EC.Survival.onEnemyKilled(game, e);
+    if (game.mode === 'duel') EC.Duel.onEnemyKilled(game, e);
 
     spawnParticles(e.x, e.y, e.color || '#ff595e', e.isBoss ? 24 : 11);
     EC.Entities.addSurge(game.player, e.isBoss ? 50 : 12);
@@ -663,6 +696,14 @@ EC.Game = (function () {
       EC.QuickClash.onPlayerKO(game);
       return;
     }
+    if (game.mode === 'survival') {
+      EC.Survival.onPlayerKO(game);
+      return;
+    }
+    if (game.mode === 'duel') {
+      EC.Duel.onPlayerKO(game);
+      return;
+    }
     if (game.mode === 'sector_arena' && game.sectorArena) {
       const sa = game.sectorArena;
       sa.finished = true;
@@ -713,7 +754,9 @@ EC.Game = (function () {
       all_champs: s.defeatedChampions.length >= 5,
       architect: (s.stats.upgradesBuilt || 0) >= 6,
       relic_hunter: s.discoveredRelics.length >= 4,
-      quick_winner: (s.stats.quickClashesWon || 0) >= 3
+      quick_winner: (s.stats.quickClashesWon || 0) >= 3,
+      survivor: (s.stats.bestSurvivalWave || 0) >= 5,
+      duel_champion: (s.stats.duelsWon || 0) >= 3
     };
     for (const ach of EC.ACHIEVEMENTS) {
       if (!s.achievements.includes(ach.id) && checks[ach.id]) {
@@ -787,6 +830,8 @@ EC.Game = (function () {
     if (game.paused || EC.UI.isModalOpen()) return;
     if (game.quickClash && game.quickClash.finished) return;
     if (game.sectorArena && game.sectorArena.finished) return;
+    if (game.survival && game.survival.finished) return;
+    if (game.duel && game.duel.finished) return;
 
     if (game.hitstop > 0) {
       game.hitstop -= dt;
@@ -833,6 +878,10 @@ EC.Game = (function () {
       updateSectorArena(dt);
     } else if (game.mode === 'quickclash') {
       EC.QuickClash.update(game, dt);
+    } else if (game.mode === 'survival') {
+      EC.Survival.update(game, dt);
+    } else if (game.mode === 'duel') {
+      EC.Duel.update(game, dt);
     }
 
     // Clean dead non-boss enemies periodically
@@ -1613,6 +1662,47 @@ EC.Game = (function () {
       }
     }
 
+    // 5b. Endless Survival Power Orbs
+    if (game.survival && game.survival.orbs) {
+      for (const o of game.survival.orbs) {
+        const by = o.y + Math.sin(o.bob) * 4;
+        ctx.fillStyle = o.kind === 'heal' ? '#52b788' : (o.kind === 'surge' ? '#ff9f1c' : '#e63946');
+        ctx.beginPath(); ctx.arc(o.x, by, 13, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(o.kind === 'heal' ? '+' : (o.kind === 'surge' ? '⚡' : '🔥'), o.x, by + 4);
+      }
+    }
+
+    // 5c. 1v1 Duel Ring & Center Surge Orb
+    if (game.duel) {
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.32)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(w.campX, w.campY, 210, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (game.duel.orb) {
+        const o = game.duel.orb;
+        const by = o.y + Math.sin(o.bob) * 4;
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath(); ctx.arc(o.x, by, 14, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#170e07';
+        ctx.font = 'bold 13px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('⚡', o.x, by + 4);
+      }
+    }
+
     // 6. Camp Building Foundation Pads
     for (const pad of w.buildingPads) {
       const lv = game.save.buildings[pad.id] || 0;
@@ -2045,6 +2135,8 @@ EC.Game = (function () {
   game.init = init;
   game.startFrontier = startFrontier;
   game.startQuickClash = startQuickClash;
+  game.startSurvival = startSurvival;
+  game.startDuel = startDuel;
   game.returnToCamp = returnToCamp;
   game.returnToTitleAndSave = returnToTitleAndSave;
   game.switchProfile = switchProfile;

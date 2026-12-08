@@ -481,7 +481,9 @@ EC.ACHIEVEMENTS = [
   { id: 'all_champs', name: 'True Sovereign', icon: '👑', desc: 'Defeat all 5 Rival Champions.', reward: { wood: 150, iron: 150, shards: 120 } },
   { id: 'architect', name: 'Hearth Architect', icon: '🏗️', desc: 'Upgrade Camp structures 6 times.', reward: { wood: 50, iron: 50, shards: 30 } },
   { id: 'relic_hunter', name: 'Relic Seeker', icon: '💎', desc: 'Discover 4 Ancient Relics.', reward: { wood: 40, iron: 40, shards: 40 } },
-  { id: 'quick_winner', name: 'Clash Contender', icon: '🏆', desc: 'Win 3 Quick Clash skirmishes.', reward: { wood: 50, iron: 50, shards: 45 } }
+  { id: 'quick_winner', name: 'Clash Contender', icon: '🏆', desc: 'Win 3 Quick Clash skirmishes.', reward: { wood: 50, iron: 50, shards: 45 } },
+  { id: 'survivor', name: 'Last Stand', icon: '🔥', desc: 'Reach Wave 5 in Endless Survival.', reward: { wood: 60, iron: 60, shards: 50 } },
+  { id: 'duel_champion', name: 'Arena Duelist', icon: '⚔️', desc: 'Win 3 Best-of-3 1v1 Duels.', reward: { wood: 60, iron: 60, shards: 55 } }
 ];
 
 // Warden Level XP curve (fast, punchy early levels — zero grind)

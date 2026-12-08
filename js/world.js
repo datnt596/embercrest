@@ -478,9 +478,154 @@ EC.World = (function () {
     });
   }
 
+  // Endless Survival Arena (42x32 tiles — open horde-kiting colosseum with 4 cover pillars)
+  function createSurvivalWorld() {
+    const W = 42;
+    const H = 32;
+    const T = EC.TILE_SIZE;
+    const tiles = new Uint8Array(W * H);
+    const variants = new Uint8Array(W * H);
+    const rng = mulberry32(55219);
+
+    const setTile = (tx, ty, id) => {
+      if (tx < 0 || ty < 0 || tx >= W || ty >= H) return;
+      tiles[ty * W + tx] = id;
+    };
+    const getTile = (tx, ty) => {
+      if (tx < 0 || ty < 0 || tx >= W || ty >= H) return EC.TILES.WALL_BASTION;
+      return tiles[ty * W + tx];
+    };
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        variants[y * W + x] = Math.floor(rng() * 12);
+        if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) {
+          setTile(x, y, EC.TILES.WALL_BASTION);
+        } else {
+          const dCenter = dist(x, y, W / 2, H / 2);
+          if (dCenter < 6.2) setTile(x, y, EC.TILES.ARENA_FLOOR);
+          else if (Math.abs(x - W / 2) <= 1.2 || Math.abs(y - H / 2) <= 1.2) setTile(x, y, EC.TILES.PATH);
+          else setTile(x, y, rng() < 0.045 ? EC.TILES.LAVA_CRACK : EC.TILES.CINDER_FLOOR);
+        }
+      }
+    }
+
+    const pillars = [
+      [11, 9], [12, 9], [11, 10],
+      [29, 9], [30, 9], [30, 10],
+      [11, 21], [11, 22], [12, 22],
+      [30, 21], [29, 22], [30, 22]
+    ];
+    for (const [px, py] of pillars) setTile(px, py, EC.TILES.WALL_BASTION);
+
+    return buildStaticChunks({
+      mode: 'survival',
+      width: W,
+      height: H,
+      tiles,
+      variants,
+      lanterns: [
+        { x: 15 * T, y: 12 * T, sectorId: 'clash' },
+        { x: 27 * T, y: 12 * T, sectorId: 'clash' },
+        { x: 15 * T, y: 20 * T, sectorId: 'clash' },
+        { x: 27 * T, y: 20 * T, sectorId: 'clash' }
+      ],
+      beacons: [],
+      arenas: [],
+      relicChests: [],
+      buildingPads: [],
+      resourceNodes: [],
+      supplyDrop: null,
+      campX: (W / 2) * T,
+      campY: (H / 2) * T,
+      getTile,
+      isSolidAt(wx, wy) {
+        const tx = Math.floor(wx / T);
+        const ty = Math.floor(wy / T);
+        return EC.SOLID_TILES.has(getTile(tx, ty));
+      },
+      getSectorAt() {
+        return { id: 'survival', name: 'Endless Survival', subtitle: 'Horde Colosseum', color: '#e63946', tier: 3 };
+      }
+    });
+  }
+
+  // 1v1 Duel Colosseum (34x24 tiles — crisp symmetrical dueling ring)
+  function createDuelWorld() {
+    const W = 34;
+    const H = 24;
+    const T = EC.TILE_SIZE;
+    const tiles = new Uint8Array(W * H);
+    const variants = new Uint8Array(W * H);
+    const rng = mulberry32(88301);
+
+    const setTile = (tx, ty, id) => {
+      if (tx < 0 || ty < 0 || tx >= W || ty >= H) return;
+      tiles[ty * W + tx] = id;
+    };
+    const getTile = (tx, ty) => {
+      if (tx < 0 || ty < 0 || tx >= W || ty >= H) return EC.TILES.WALL_BASTION;
+      return tiles[ty * W + tx];
+    };
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        variants[y * W + x] = Math.floor(rng() * 10);
+        if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) {
+          setTile(x, y, EC.TILES.WALL_BASTION);
+        } else {
+          const dCenter = dist(x, y, W / 2, H / 2);
+          if (dCenter < 6.8) setTile(x, y, EC.TILES.ARENA_FLOOR);
+          else if (Math.abs(y - H / 2) <= 1.2) setTile(x, y, EC.TILES.PATH);
+          else setTile(x, y, EC.TILES.BASTION_FLOOR);
+        }
+      }
+    }
+
+    // Two symmetrical flank pillars for tactical kiting & line-of-sight
+    const pillars = [
+      [16, 6], [17, 6],
+      [16, 17], [17, 17]
+    ];
+    for (const [px, py] of pillars) setTile(px, py, EC.TILES.WALL_STONE);
+
+    return buildStaticChunks({
+      mode: 'duel',
+      width: W,
+      height: H,
+      tiles,
+      variants,
+      lanterns: [
+        { x: 10 * T, y: 8 * T, sectorId: 'clash' },
+        { x: 24 * T, y: 8 * T, sectorId: 'clash' },
+        { x: 10 * T, y: 16 * T, sectorId: 'clash' },
+        { x: 24 * T, y: 16 * T, sectorId: 'clash' }
+      ],
+      beacons: [],
+      arenas: [],
+      relicChests: [],
+      buildingPads: [],
+      resourceNodes: [],
+      supplyDrop: null,
+      campX: (W / 2) * T,
+      campY: (H / 2) * T,
+      getTile,
+      isSolidAt(wx, wy) {
+        const tx = Math.floor(wx / T);
+        const ty = Math.floor(wy / T);
+        return EC.SOLID_TILES.has(getTile(tx, ty));
+      },
+      getSectorAt() {
+        return { id: 'duel', name: '1v1 Duel Arena', subtitle: 'Best of 3 Showdown', color: '#ffd166', tier: 3 };
+      }
+    });
+  }
+
   return {
     createFrontierWorld,
     createQuickClashWorld,
-    createSectorArenaWorld
+    createSectorArenaWorld,
+    createSurvivalWorld,
+    createDuelWorld
   };
 })();

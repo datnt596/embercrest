@@ -318,6 +318,8 @@ EC.Entities = (function () {
     EC.Audio.play('perfect_dodge');
     game.save.stats.perfectDodges = (game.save.stats.perfectDodges || 0) + 1;
     if (game.quickClash) game.quickClash.perfectDodges++;
+    if (game.survival) game.survival.perfectDodges++;
+    if (game.duel) game.duel.perfectDodges++;
 
     game.effects.push({
       type: 'ring',

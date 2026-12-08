@@ -37,6 +37,13 @@ EC.createDefaultSave = function (meta = {}) {
       upgradesBuilt: 0,
       quickClashesWon: 0,
       quickClashesPlayed: 0,
+      survivalPlayed: 0,
+      bestSurvivalWave: 0,
+      bestSurvivalKills: 0,
+      duelsPlayed: 0,
+      duelsWon: 0,
+      duelWinStreak: 0,
+      bestDuelStreak: 0,
       supplyDropsClaimed: 0,
       playTimeSec: 0
     },

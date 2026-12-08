@@ -23,7 +23,11 @@
       <div id="titleSaveInfo" class="save-pill hidden"></div>
       <div class="title-buttons">
         <button id="btnPlayFrontier" class="btn-primary">PLAY FRONTIER</button>
-        <button id="btnTitleQuickClash" class="btn-quick">QUICK CLASH (2 MIN)</button>
+        <div class="title-mode-row">
+          <button id="btnTitleQuickClash" class="btn-quick">⚡ QUICK CLASH</button>
+          <button id="btnTitleSurvival" class="btn-survival">🔥 SURVIVAL</button>
+          <button id="btnTitleDuel" class="btn-duel">⚔️ 1V1 DUEL</button>
+        </div>
         <button id="btnTitleProfiles" class="btn-secondary">👤 PROFILES &amp; SAVES</button>
       </div>
       <div class="title-controls">
@@ -95,7 +99,7 @@
       </div>
       <div class="hud-quick-btns">
         <button id="btnOpenCamp" class="btn-hud" title="Camp, Base & Combat Kit [B]">CAMP</button>
-        <button id="btnHudQuickClash" class="btn-hud accent" title="Jump into an instant 2-minute clash">CLASH</button>
+        <button id="btnHudQuickClash" class="btn-hud accent" title="Choose Arena Mode (Quick Clash, Endless Survival, 1v1 Duel)">MODES</button>
         <button id="btnOpenSettings" class="btn-hud" title="Settings & Save [Esc]">MENU</button>
       </div>
     </div>
@@ -191,6 +195,7 @@
   <script src="js/entities.js"></script>
   <script src="js/ai.js"></script>
   <script src="js/quickclash.js"></script>
+  <script src="js/modes.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/game.js"></script>
 </body>

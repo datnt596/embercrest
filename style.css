@@ -1086,7 +1086,7 @@ input, textarea {
 
 /* --- QUICK CLASH SUMMARY --- */
 .summary-card {
-  width: min(470px, 100%);
+  width: min(540px, 100%);
   background: var(--panel-solid);
   padding: 24px;
   text-align: center;
@@ -1104,7 +1104,7 @@ input, textarea {
 
 .summary-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
   gap: 8px;
   margin-bottom: 14px;
 }
@@ -1277,3 +1277,155 @@ input, textarea {
 }
 
 body.touch-active .skill-bar { display: none; }
+
+/* --- NEW GAME MODES (ENDLESS SURVIVAL & 1V1 DUEL) --- */
+.title-mode-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.title-mode-row button {
+  padding: 12px 10px;
+  font-size: 11px;
+}
+
+.btn-survival, .btn-duel {
+  font-family: var(--font-hud);
+  border-radius: 2px;
+  padding: 13px 18px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  text-transform: uppercase;
+  transition: transform 0.06s steps(2), filter 0.08s ease;
+}
+
+.btn-survival:hover, .btn-duel:hover {
+  filter: brightness(1.08);
+}
+
+.btn-survival:active, .btn-duel:active {
+  transform: translateY(2px);
+}
+
+.btn-survival {
+  background: #d62839;
+  color: #fff3f4;
+  border: 2px solid #ff8fa3;
+  box-shadow: 0 4px 0 #78101c, 0 6px 0 #090b12;
+}
+
+.btn-duel {
+  background: #8b46d9;
+  color: #f8f0ff;
+  border: 2px solid #d4a6ff;
+  box-shadow: 0 4px 0 #481c7a, 0 6px 0 #090b12;
+}
+
+.mode-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 14px 0 16px;
+}
+
+.mode-choice-card {
+  background: var(--panel-inner);
+  border: 2px solid var(--border-slate);
+  border-radius: 3px;
+  padding: 12px 10px;
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: transform 0.06s steps(2), border-color 0.1s ease;
+}
+
+.mode-choice-card:hover {
+  border-color: var(--gold);
+  transform: translateY(-2px);
+}
+
+.mode-choice-icon {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.mode-choice-name {
+  font-family: var(--font-hud);
+  font-size: 11px;
+  color: var(--gold);
+}
+
+.mode-choice-desc {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.mode-choice-stat {
+  margin-top: auto;
+  padding-top: 6px;
+  font-family: var(--font-hud);
+  font-size: 9px;
+  color: var(--cyan);
+}
+
+.duel-roster-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin: 12px 0 14px;
+  text-align: left;
+}
+
+.duel-opp-card {
+  background: var(--panel-inner);
+  border: 2px solid var(--border-slate);
+  border-radius: 3px;
+  padding: 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: transform 0.06s steps(2), border-color 0.1s ease;
+}
+
+.duel-opp-card:hover {
+  border-color: var(--gold);
+  transform: translateY(-1px);
+}
+
+.duel-opp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.duel-opp-name {
+  font-family: var(--font-hud);
+  font-size: 11px;
+}
+
+.duel-opp-tier {
+  font-family: var(--font-hud);
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.duel-opp-meta {
+  font-size: 12px;
+  color: #cfd5e3;
+}
+
+@media (max-width: 560px) {
+  .title-mode-row,
+  .mode-picker-grid,
+  .duel-roster-grid {
+    grid-template-columns: 1fr;
+  }
+}
