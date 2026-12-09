@@ -501,10 +501,10 @@ EC.CLASSES = {
     ultName: 'Living Inferno',
     ultIcon: '🔥',
     summary: 'Relentless fire diver. Long-range Blaze Leap, wide Cinder Wave (Scorch), and Inferno Rush damaging dash.',
-    passiveText: '+20% Attack • +10% Crit • Scorch Detonation (Q + E)',
-    ultText: 'Become Living Inferno (6s): +30% Atk, +20% Crit, +25% Speed, +35% Atk Spd, flame trails & wave finishers.',
+    passiveText: '+20% Attack • +15% Atk Speed • +10% Crit • Burning Scorch DoT',
+    ultText: 'Become Living Inferno (6s): +30% Atk, +20% Crit, +25% Speed, +35% Atk Spd, flame trails & wide wave finishers.',
     defaultSkills: { q: 'lance', e: 'barrier' },
-    bonus: { atkMult: 0.20, critChance: 0.10, surgeGain: 0.15 }
+    bonus: { atkMult: 0.20, atkSpeed: 0.15, critChance: 0.10, surgeGain: 0.15 }
   },
   water: {
     id: 'water',
@@ -536,7 +536,7 @@ EC.CLASSES = {
     ultIcon: '⛰️',
     summary: 'Unbreakable terrain master. Slow crushing blows, Stone Brace block (replaces Dash), Erupting Peak mountain, and Stone Rampart wall.',
     passiveText: '+60 Max HP • 22% Damage Reduction • Wall-Slam Combo (E + Q)',
-    ultText: 'Become Tectonic Colossus (6.5s): 55% Stone Shield, +35% DR, +40% Atk, CC Immune & shockwaves on every swing.',
+    ultText: 'Become Tectonic Colossus (6.5s): 65% Stone Shield, +35% DR, +40% Atk, +20% Spd, +25% Atk Spd, quake footsteps & 145px tremor slams.',
     defaultSkills: { q: 'lance', e: 'barrier' },
     bonus: { maxHp: 60, dmgReduce: 0.22 }
   },
@@ -552,10 +552,10 @@ EC.CLASSES = {
     ultName: 'Briar Treant',
     ultIcon: '🌳',
     summary: 'Elusive nature zoner. Long-range lashes (+35% vs rooted), huge speed-surge sprint, Entangling Roots, and Sanctuary Canopy DR zone.',
-    passiveText: '+40% Resource Yields • +12% Speed • +35% Dmg vs Rooted & Heal on 3rd Hit',
-    ultText: 'Become Briar Treant (6.5s): +40% Speed, +25% Reach, 5% HP/s Regen & leaves trailing snare-roots as you move.',
+    passiveText: '+40% Resource Yields • +12% Speed • +22% Dmg vs Rooted & Heal on 3rd Hit',
+    ultText: 'Become Briar Treant (6.5s): +35% Speed, +25% Reach, 4% HP/s Regen & leaves trailing snare-roots as you move.',
     defaultSkills: { q: 'lance', e: 'barrier' },
-    bonus: { resourceMult: 0.40, pickupRadius: 0.40, speedMult: 0.12, atkSpeed: 0.10, comboHeal: 8, killHeal: 6 }
+    bonus: { resourceMult: 0.40, pickupRadius: 0.40, speedMult: 0.12, atkSpeed: 0.08, comboHeal: 4, killHeal: 3 }
   },
   iron: {
     id: 'iron',
@@ -581,12 +581,12 @@ EC.CLASS_ORDER = ['fire', 'water', 'earth', 'wood', 'iron'];
 // Bespoke Elemental Skill Kits (Q, Shift/Dash, E, and R Beast Transform)
 EC.ELEMENT_KIT = {
   fire: {
-    ballName: 'Cinder Wave', ballShort: 'Wave', ballIcon: '🌊', ballColor: '#ff6b35', ballCore: '#fff3b0', ballCd: 3.6,
-    ballDesc: 'Unleashes a wide expanding Fire Wave that pierces foes, knocks back, and applies a 4s Scorch mark.',
-    dashName: 'Blaze Leap', dashShort: 'Leap', dashIcon: '☄️', dashColor: '#ff6b35', dashCd: 1.85,
-    dashDesc: 'Longer-cooldown, extra-long-distance fire dash leaving a blazing trail.',
-    shieldName: 'Inferno Rush', shieldShort: 'Rush', shieldIcon: '🔥', shieldColor: '#ff9f1c', shieldCd: 5.0,
-    shieldDesc: 'Dash straight through enemies with brief i-frames, dealing heavy fire damage and detonating Scorch marks!',
+    ballName: 'Cinder Wave', ballShort: 'Wave', ballIcon: '🌊', ballColor: '#ff6b35', ballCore: '#fff3b0', ballCd: 3.4,
+    ballDesc: 'Unleashes a huge expanding Fire Wave leaving a burning ground trail and inflicting 4s Scorch burn DoT.',
+    dashName: 'Blaze Leap', dashShort: 'Leap', dashIcon: '☄️', dashColor: '#ff6b35', dashCd: 1.80,
+    dashDesc: 'Long-distance fire dash that leaves scorching fire trails behind you.',
+    shieldName: 'Inferno Rush', shieldShort: 'Rush', shieldIcon: '🔥', shieldColor: '#ff9f1c', shieldCd: 4.8,
+    shieldDesc: 'Dash through foes with i-frames! Hitting Scorched foes triggers a 135px AoE blast, 15% Flame Shield & 40% CD refund.',
     parryLabel: '🔥 BLAZE COUNTER!',
     beastName: 'LIVING INFERNO', beastIcon: '🔥', beastColor: '#ff6b35', beastAccent: '#ffd166', beastDur: 6.0
   },
@@ -611,22 +611,22 @@ EC.ELEMENT_KIT = {
     beastName: 'TECTONIC COLOSSUS', beastIcon: '⛰️', beastColor: '#c77dff', beastAccent: '#e0aaff', beastDur: 6.5
   },
   wood: {
-    ballName: 'Entangling Roots', ballShort: 'Roots', ballIcon: '🌿', ballColor: '#52b788', ballCore: '#d8f3dc', ballCd: 4.5,
-    ballDesc: 'Sprouts a grasping root zone where enemies are rooted/stuck in place while taking thorn damage (+35% LMB dmg vs rooted).',
-    dashName: 'Sylvan Sprint', dashShort: 'Sprint', dashIcon: '🍃', dashColor: '#52b788', dashCd: 2.0,
-    dashDesc: 'Replaces Dash with a huge +70% Move Speed surge for 1.65s (with a brief Perfect Dodge window on activation).',
-    shieldName: 'Sanctuary Canopy', shieldShort: 'Canopy', shieldIcon: '🌳', shieldColor: '#74c69d', shieldCd: 6.8,
-    shieldDesc: 'Blooms a protective nature zone (5.8s) granting 45% Damage Reduction and gentle healing while inside.',
+    ballName: 'Entangling Roots', ballShort: 'Roots', ballIcon: '🌿', ballColor: '#52b788', ballCore: '#d8f3dc', ballCd: 6.4,
+    ballDesc: 'Sprouts a root zone (2.6s) that traps enemies in place and deals thorn ticks (+22% LMB dmg vs rooted).',
+    dashName: 'Sylvan Sprint', dashShort: 'Sprint', dashIcon: '🍃', dashColor: '#52b788', dashCd: 2.7,
+    dashDesc: 'Replaces Dash with a +65% Move Speed surge for 1.35s (with a brief Perfect Dodge window on startup).',
+    shieldName: 'Sanctuary Canopy', shieldShort: 'Canopy', shieldIcon: '🌳', shieldColor: '#74c69d', shieldCd: 7.4,
+    shieldDesc: 'Blooms a protective nature zone (5.2s) granting 28% Damage Reduction and gentle healing while inside.',
     parryLabel: '🌿 SYLVAN DODGE!',
     beastName: 'BRIAR TREANT', beastIcon: '🌳', beastColor: '#52b788', beastAccent: '#b7e4c7', beastDur: 6.5
   },
   iron: {
-    ballName: 'Steel Spikes', ballShort: 'Spikes', ballIcon: '✴️', ballColor: '#adb5bd', ballCore: '#ffffff', ballCd: 3.6,
-    ballDesc: 'Builds a persistent iron spike field (10s, up to 3 active) that pierces & slows enemies walking or shoved onto them.',
-    dashName: 'Ironclad Plating', dashShort: 'Armor', dashIcon: '⚙️', dashColor: '#ced4da', dashCd: 2.1,
-    dashDesc: 'Replaces Dash with temporary Armor & Shield (2.4s) + thorns recoil! First 0.35s triggers Perfect Deflect.',
-    shieldName: 'Auto-Turret', shieldShort: 'Turret', shieldIcon: '🎯', shieldColor: '#06d6a0', shieldCd: 7.5,
-    shieldDesc: 'Deploy a tactical laser turret for 14s that locks onto enemies and fires rapid bolts.',
+    ballName: 'Steel Spikes', ballShort: 'Spikes', ballIcon: '✴️', ballColor: '#adb5bd', ballCore: '#ffffff', ballCd: 4.2,
+    ballDesc: 'Builds a persistent iron spike field (9s, up to 2 active) that pierces & slows enemies walking or shoved onto them.',
+    dashName: 'Ironclad Plating', dashShort: 'Armor', dashIcon: '⚙️', dashColor: '#ced4da', dashCd: 4.2,
+    dashDesc: 'Replaces Dash with temporary Armor (2.0s: 24% Shield + 20% DR). First 0.35s triggers Perfect Deflect shockwave!',
+    shieldName: 'Auto-Turret', shieldShort: 'Turret', shieldIcon: '🎯', shieldColor: '#06d6a0', shieldCd: 8.2,
+    shieldDesc: 'Deploy a tactical laser turret for 13s that locks onto enemies and fires steady bolts.',
     parryLabel: '⚙️ IRON DEFLECT!',
     beastName: 'SIEGE AUTOMATON', beastIcon: '⚙️', beastColor: '#e9ecef', beastAccent: '#4cc9f0', beastDur: 6.5
   }

@@ -24,7 +24,10 @@ EC.AI = (function () {
       vulnTimer: 0,
       slowTimer: 0,
       rootTimer: 0,
+      rootImmuneTimer: 0,
       scorchTimer: 0,
+      scorchTickCd: 0,
+      spikeTickCd: 0,
       wallSlamReady: 0,
       state: 'idle', // 'idle' | 'chase' | 'windup' | 'dash' | 'cooldown'
       stateTimer: 0.4 + Math.random() * 0.6,
@@ -185,7 +188,19 @@ EC.AI = (function () {
       if (e.vulnTimer > 0) e.vulnTimer -= dt;
       if (e.slowTimer > 0) e.slowTimer -= dt;
       if (e.rootTimer > 0) e.rootTimer -= dt;
-      if (e.scorchTimer > 0) e.scorchTimer -= dt;
+      if (e.rootImmuneTimer > 0) e.rootImmuneTimer -= dt;
+      if (e.spikeTickCd > 0) e.spikeTickCd -= dt;
+      if (e.scorchTimer > 0) {
+        e.scorchTimer -= dt;
+        e.scorchTickCd = (e.scorchTickCd || 0) - dt;
+        if (e.scorchTickCd <= 0) {
+          e.scorchTickCd = 0.50;
+          const burnDmg = Math.max(4, Math.round((p ? p.stats.attack : 22) * 0.34));
+          game.spawnParticles(e.x, e.y, '#ff6b35', 4);
+          game.damageEnemy(e, burnDmg, { label: '🔥' });
+          if (e.dead) continue;
+        }
+      }
       if (e.wallSlamReady > 0) e.wallSlamReady -= dt;
       if (e.attackCd > 0) e.attackCd -= dt;
 

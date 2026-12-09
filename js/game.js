@@ -252,6 +252,7 @@ EC.Game = (function () {
       p.sprintTimer = 0;
       p.armorBuffTimer = 0;
       p.armorPerfectWindow = 0;
+      p.fireTrailTimer = 0;
       p.cdQ = 0;
       p.cdE = 0;
       p.dashCd = 0;
@@ -950,6 +951,8 @@ EC.Game = (function () {
     if (p.sprintGraceTimer > 0) p.sprintGraceTimer -= dt;
     if (p.armorBuffTimer > 0) p.armorBuffTimer -= dt;
     if (p.armorPerfectWindow > 0) p.armorPerfectWindow -= dt;
+    if (p.fireTrailTimer > 0) p.fireTrailTimer -= dt;
+    if (p.fireTrailDropCd > 0) p.fireTrailDropCd -= dt;
 
     // Water Q (Tidal Riposte) stance expiry -> fallback splash shot so Q is never wasted!
     if (p.counterStanceTimer > 0) {
@@ -975,11 +978,11 @@ EC.Game = (function () {
         spawnParticles(p.x + (Math.random() - 0.5) * 26, p.y + (Math.random() - 0.5) * 26, ekit.beastColor, 1);
       }
       if (cid === 'wood') {
-        // Verdant Stag continuous HP regen (+5% Max HP/s)
+        // Briar Treant continuous HP regen (+4% Max HP/s)
         p.beastRegenTick -= dt;
         if (p.beastRegenTick <= 0) {
           p.beastRegenTick = 0.5;
-          const healAmt = Math.max(3, Math.round(p.maxHp * 0.025));
+          const healAmt = Math.max(2, Math.round(p.maxHp * 0.02));
           if (p.hp < p.maxHp) {
             p.hp = Math.min(p.maxHp, p.hp + healAmt);
             addFloatText(p.x, p.y - 28, `+${healAmt}`, '#52b788', 11);
@@ -1006,33 +1009,52 @@ EC.Game = (function () {
       if (Math.random() < dt * 50) {
         spawnParticles(p.x, p.y, p.rushDashActive ? '#ff9f1c' : ekit.dashColor, 1);
       }
-      // Fire E (Inferno Rush): Deal heavy fire damage to enemies dashed through + detonate Scorch!
+      // Fire Blaze Leap leaves scorching fire trails along the dash!
+      if (cid === 'fire' && p.fireTrailTimer > 0 && p.fireTrailDropCd <= 0) {
+        p.fireTrailDropCd = 0.08;
+        game.hazards.push({
+          team: 'player', kind: 'phoenix_ember', x: p.x, y: p.y,
+          radius: 40, life: 1.7, maxLife: 1.7, tickCd: 0.06,
+          damage: Math.round(p.stats.attack * 0.42)
+        });
+      }
+      // Fire E (Inferno Rush): Deal heavy fire damage + 135px AoE Scorch Detonation + CD refund + Flame Shield!
       if (p.rushDashActive && p.rushHitIds) {
         for (const e of game.enemies) {
           if (e.dead || p.rushHitIds.has(e.id)) continue;
-          if (Math.hypot(e.x - p.x, e.y - p.y) <= p.radius + e.radius + 26) {
+          if (Math.hypot(e.x - p.x, e.y - p.y) <= p.radius + e.radius + 28) {
             p.rushHitIds.add(e.id);
             const ang = Math.atan2(p.dashVy, p.dashVx);
             const scorched = (e.scorchTimer || 0) > 0;
-            const rushDmg = Math.round(p.stats.attack * 1.85 * p.stats.skillDmg * (transformed ? 1.25 : 1.0));
+            const rushDmg = Math.round(p.stats.attack * 2.15 * p.stats.skillDmg * (transformed ? 1.25 : 1.0));
             damageEnemy(e, rushDmg, {
               crit: scorched,
-              knockX: Math.cos(ang) * 260,
-              knockY: Math.sin(ang) * 260,
+              knockX: Math.cos(ang) * 240,
+              knockY: Math.sin(ang) * 240,
               stun: 0.35,
               label: '🔥 RUSH!'
             });
             EC.Entities.addSurge(p, 9);
             if (scorched) {
               e.scorchTimer = 0;
-              game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 12, maxRadius: 96, color: '#ffd166', life: 0.3, maxLife: 0.3 });
-              spawnParticles(e.x, e.y, '#ff6b35', 16);
-              game.addShake(7);
-              damageEnemy(e, Math.round(p.stats.attack * 1.15 * p.stats.skillDmg), {
-                crit: true, stun: 0.55, label: '💥 SCORCH BOOM!'
-              });
-              p.hp = Math.min(p.maxHp, p.hp + 10);
-              addFloatText(p.x, p.y - 26, '+10', '#ffd166', 12);
+              const blastRad = 135;
+              game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 14, maxRadius: blastRad, color: '#ffd166', life: 0.34, maxLife: 0.34 });
+              game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 8, maxRadius: blastRad * 0.65, color: '#ff6b35', life: 0.26, maxLife: 0.26 });
+              spawnParticles(e.x, e.y, '#ff6b35', 22);
+              game.addShake(8);
+              // Wide AoE detonation hits ALL nearby enemies!
+              const boomDmg = Math.round(p.stats.attack * 1.30 * p.stats.skillDmg);
+              for (const other of game.enemies) {
+                if (other.dead) continue;
+                if (Math.hypot(other.x - e.x, other.y - e.y) <= blastRad + other.radius) {
+                  damageEnemy(other, boomDmg, { crit: true, stun: 0.55, label: '💥 SCORCH BOOM!' });
+                }
+              }
+              // Refund 40% of E CD + grant brief 15% Flame Shield!
+              p.cdE *= 0.60;
+              p.shield = Math.max(p.shield, Math.round(p.maxHp * 0.15));
+              p.shieldTimer = Math.max(p.shieldTimer, 2.2);
+              addFloatText(p.x, p.y - 28, '🔥 FLAME SHIELD!', '#ffd166', 12);
             }
           }
         }
@@ -1053,44 +1075,67 @@ EC.Game = (function () {
     } else {
       let spdMult = 1.0;
       if (p.blockTimer > 0) spdMult *= 0.35;
-      if (p.sprintTimer > 0) spdMult *= 1.70;
+      if (p.sprintTimer > 0) spdMult *= 1.65;
       if (p.transparentTimer > 0) spdMult *= 1.50;
       if (transformed) {
         if (cid === 'fire') spdMult *= 1.25;
         else if (cid === 'water') spdMult *= 1.35;
-        else if (cid === 'earth') spdMult *= 1.06;
-        else if (cid === 'wood') spdMult *= 1.40;
-        else if (cid === 'iron') spdMult *= 1.20;
+        else if (cid === 'earth') spdMult *= 1.20;
+        else if (cid === 'wood') spdMult *= 1.35;
+        else if (cid === 'iron') spdMult *= 1.18;
       }
       const spd = p.stats.speed * spdMult;
       EC.Entities.moveWithCollision(p, mv.x * spd * dt, mv.y * spd * dt, game.world);
       if (moving) {
         p.walkPhase += dt * (10 * Math.min(1.5, spdMult));
-        if ((p.sprintTimer > 0 || p.transparentTimer > 0 || transformed) && Math.random() < dt * 18) {
+        if ((p.sprintTimer > 0 || p.fireTrailTimer > 0 || p.transparentTimer > 0 || transformed) && Math.random() < dt * 18) {
           p.afterimages.push({ x: p.x, y: p.y, facing: p.facing, life: 0.15 });
         }
-        // Beast Transformation movement trails!
+        // Fire Blaze Leap post-dash scorching fire trails (no extra speed buff)
+        if (cid === 'fire' && p.fireTrailTimer > 0 && p.fireTrailDropCd <= 0) {
+          p.fireTrailDropCd = 0.20;
+          spawnParticles(p.x, p.y, '#ff6b35', 3);
+          game.hazards.push({
+            team: 'player', kind: 'phoenix_ember', x: p.x, y: p.y,
+            radius: 38, life: 1.6, maxLife: 1.6, tickCd: 0.06,
+            damage: Math.round(p.stats.attack * 0.42)
+          });
+        }
+        // Pure Elemental Form movement passives!
         if (transformed && p.beastTrailCd <= 0) {
           if (cid === 'fire') {
             p.beastTrailCd = 0.28;
             game.hazards.push({
               team: 'player', kind: 'phoenix_ember', x: p.x, y: p.y,
-              radius: 42, life: 1.5, maxLife: 1.5, tickCd: 0.05,
-              damage: Math.round(p.stats.attack * 0.45)
+              radius: 48, life: 1.6, maxLife: 1.6, tickCd: 0.05,
+              damage: Math.round(p.stats.attack * 0.52)
             });
+          } else if (cid === 'earth') {
+            // Tectonic Colossus heavy stomping quake footsteps!
+            p.beastTrailCd = 0.62;
+            const stompRad = 96;
+            game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 14, maxRadius: stompRad, color: '#c77dff', life: 0.28, maxLife: 0.28 });
+            game.addShake(3);
+            for (const e of game.enemies) {
+              if (e.dead) continue;
+              if (Math.hypot(e.x - p.x, e.y - p.y) <= stompRad + e.radius) {
+                e.slowTimer = Math.max(e.slowTimer || 0, 1.4);
+                damageEnemy(e, Math.round(p.stats.attack * 0.58), { label: 'STOMP!' });
+              }
+            }
           } else if (cid === 'wood') {
-            p.beastTrailCd = 0.45;
+            p.beastTrailCd = 0.65;
             game.hazards.push({
               team: 'player', kind: 'root_zone', x: p.x, y: p.y,
-              radius: 56, life: 2.2, maxLife: 2.2, tickCd: 0.1,
-              damage: Math.round(p.stats.attack * 0.28)
+              radius: 54, life: 1.9, maxLife: 1.9, tickCd: 0.12,
+              damage: Math.round(p.stats.attack * 0.24)
             });
           } else if (cid === 'iron') {
-            p.beastTrailCd = 0.85;
+            p.beastTrailCd = 1.35;
             game.hazards.push({
               team: 'player', kind: 'spikes', x: p.x, y: p.y,
-              radius: 46, life: 4.5, maxLife: 4.5, tickCd: 0.08,
-              damage: Math.round(p.stats.attack * 0.42)
+              radius: 46, life: 4.0, maxLife: 4.0, tickCd: 0.08,
+              damage: Math.round(p.stats.attack * 0.34)
             });
           }
         }
@@ -1411,7 +1456,16 @@ EC.Game = (function () {
 
       if (pr.kind === 'fire_wave' && pr.maxLife) {
         const prog = 1 - Math.max(0, pr.life / pr.maxLife);
-        pr.radius = 28 + (pr.maxRadius - 28) * prog;
+        pr.radius = 34 + (pr.maxRadius - 34) * prog;
+        pr.trailCd = (pr.trailCd || 0) - dt;
+        if (pr.trailCd <= 0) {
+          pr.trailCd = 0.11;
+          game.hazards.push({
+            team: 'player', kind: 'phoenix_ember', x: pr.x, y: pr.y,
+            radius: Math.round(pr.radius * 0.55), life: 1.5, maxLife: 1.5, tickCd: 0.08,
+            damage: Math.round(p.stats.attack * 0.40)
+          });
+        }
       }
 
       pr.x += pr.vx * dt;
@@ -1500,6 +1554,20 @@ EC.Game = (function () {
                 knockY: Math.sin(pr.angle) * (pr.slows ? 140 : 65),
                 label: pr.slows ? 'TIDAL!' : null
               });
+              // Water 3rd shot / Leviathan AoE Tidal Splash (85px) for smooth crowd clearing!
+              if (pr.aoeSplash && !pr.splashed) {
+                pr.splashed = true;
+                const sRad = 85;
+                game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 12, maxRadius: sRad, color: '#48cae4', life: 0.26, maxLife: 0.26 });
+                spawnParticles(e.x, e.y, '#90e0ef', 8);
+                for (const other of game.enemies) {
+                  if (other.dead || other.id === e.id) continue;
+                  if (Math.hypot(other.x - e.x, other.y - e.y) <= sRad + other.radius) {
+                    other.slowTimer = Math.max(other.slowTimer || 0, 2.0);
+                    damageEnemy(other, Math.round(pr.damage * 0.55), { label: 'SPLASH' });
+                  }
+                }
+              }
               EC.Entities.addSurge(p, pr.slows ? 9 : 6);
               pr.pierce--;
               if (pr.pierce <= 0) { remove = true; break; }
@@ -1651,12 +1719,16 @@ EC.Game = (function () {
       } else if (h.kind === 'root_zone') {
         h.tickCd -= dt;
         const doTick = h.tickCd <= 0;
-        if (doTick) h.tickCd = 0.52;
+        if (doTick) h.tickCd = 0.55;
         for (const e of game.enemies) {
           if (e.dead) continue;
           if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius + e.radius * 0.5) {
-            e.rootTimer = Math.max(e.rootTimer || 0, 0.48);
-            e.slowTimer = Math.max(e.slowTimer || 0, 0.6);
+            if ((e.rootTimer || 0) <= 0 && (e.rootImmuneTimer || 0) <= 0) {
+              const rdur = e.isBoss ? 1.0 : 1.75;
+              e.rootTimer = rdur;
+              e.rootImmuneTimer = rdur + 2.4;
+            }
+            e.slowTimer = Math.max(e.slowTimer || 0, 0.5);
             if (doTick) {
               damageEnemy(e, h.damage, { label: null });
               EC.Entities.addSurge(game.player, 2);
@@ -1666,12 +1738,12 @@ EC.Game = (function () {
       } else if (h.kind === 'sanctuary') {
         h.tickCd -= dt;
         const doTick = h.tickCd <= 0;
-        if (doTick) h.tickCd = 0.75;
+        if (doTick) h.tickCd = 0.80;
         if (game.player && Math.hypot(game.player.x - h.x, game.player.y - h.y) <= h.radius) {
           game.player.inSanctuary = true;
           if (doTick && game.player.hp < game.player.maxHp) {
-            game.player.hp = Math.min(game.player.maxHp, game.player.hp + 6);
-            addFloatText(game.player.x, game.player.y - 26, '+6', '#74c69d', 11);
+            game.player.hp = Math.min(game.player.maxHp, game.player.hp + 4);
+            addFloatText(game.player.x, game.player.y - 26, '+4', '#74c69d', 11);
           }
         }
         for (const e of game.enemies) {
@@ -1681,14 +1753,13 @@ EC.Game = (function () {
           }
         }
       } else if (h.kind === 'spikes') {
-        h.tickCd -= dt;
-        const doTick = h.tickCd <= 0;
-        if (doTick) h.tickCd = 0.45;
         for (const e of game.enemies) {
           if (e.dead) continue;
           if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius + e.radius * 0.5) {
-            e.slowTimer = Math.max(e.slowTimer || 0, 0.7);
-            if (doTick) {
+            e.slowTimer = Math.max(e.slowTimer || 0, 0.65);
+            // Non-stacking per-enemy spike tick cooldown (prevents multi-field overlap melting!)
+            if ((e.spikeTickCd || 0) <= 0) {
+              e.spikeTickCd = 0.55;
               damageEnemy(e, h.damage, { label: 'SPIKE' });
               spawnParticles(e.x, e.y, '#ced4da', 4);
               EC.Entities.addSurge(game.player, 3);
