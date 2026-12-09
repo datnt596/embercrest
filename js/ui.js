@@ -374,24 +374,27 @@ EC.UI = (function () {
       el.touchInteract.classList.add('hidden');
     }
 
-    // Action Bar Skills & Cooldowns (element-flavored for Q Elementball, Dash & E Elemental Shield!)
+    // Action Bar Skills & Cooldowns (element-flavored for Q, Dash/Shift, E & R Beast Transform!)
     const ekit = EC.getElementKit(s.classId);
-    const qSkill = EC.SKILLS[s.equippedSkills.q || 'lance'];
-    const eSkill = EC.SKILLS[s.equippedSkills.e || 'barrier'];
+    const qSkill = EC.SKILLS[s.equippedSkills.q || 'lance'] || EC.SKILLS.lance;
+    const eSkill = EC.SKILLS[s.equippedSkills.e || (s.classId === 'iron' ? 'turret' : 'barrier')] || EC.SKILLS.barrier;
     const qDisplayIcon = qSkill.id === 'lance' ? ekit.ballIcon : qSkill.icon;
-    const qDisplayName = qSkill.id === 'lance' ? ekit.ballName : qSkill.name.split(' ')[0];
-    const eDisplayIcon = eSkill.id === 'barrier' ? ekit.shieldIcon : eSkill.icon;
-    const eDisplayName = eSkill.id === 'barrier' ? ekit.shieldName.split(' ')[0] : eSkill.name.split(' ')[0];
+    const qDisplayName = qSkill.id === 'lance' ? (ekit.ballShort || ekit.ballName) : qSkill.name.split(' ')[0];
+    const isElemE = eSkill.id === 'barrier' || (s.classId === 'iron' && eSkill.id === 'turret');
+    const eDisplayIcon = isElemE ? ekit.shieldIcon : eSkill.icon;
+    const eDisplayName = isElemE ? (ekit.shieldShort || ekit.shieldName.split(' ')[0]) : eSkill.name.split(' ')[0];
     el.qIcon.textContent = qDisplayIcon;
     el.eIcon.textContent = eDisplayIcon;
     el.qName.textContent = qDisplayName;
     el.eName.textContent = eDisplayName;
     if (el.btnSkillQ) el.btnSkillQ.title = `${qSkill.id === 'lance' ? ekit.ballName : qSkill.name} (Q)`;
-    if (el.btnSkillE) el.btnSkillE.title = `${eSkill.id === 'barrier' ? ekit.shieldName : eSkill.name} (E)`;
+    if (el.btnSkillE) el.btnSkillE.title = `${isElemE ? ekit.shieldName : eSkill.name} (E)`;
     if (el.btnSkillDash) {
+      const dashIco = el.btnSkillDash.querySelector('.skill-ico');
       const dashLbl = el.btnSkillDash.querySelector('.skill-lbl');
-      if (dashLbl) dashLbl.textContent = ekit.dashName.split(' ')[0];
-      el.btnSkillDash.title = `${ekit.dashName} / Perfect Dodge (Shift / Right Click / K)`;
+      if (dashIco && ekit.dashIcon) dashIco.textContent = ekit.dashIcon;
+      if (dashLbl) dashLbl.textContent = ekit.dashShort || ekit.dashName.split(' ')[0];
+      el.btnSkillDash.title = `${ekit.dashName} — ${ekit.dashDesc} (Shift / Right Click / K)`;
     }
 
     setCooldownUI(el.cdQ, el.btnSkillQ, p.cdQ);
@@ -401,19 +404,20 @@ EC.UI = (function () {
     // Touch button icon sync
     if (el.touchQ) el.touchQ.textContent = p.cdQ > 0 ? p.cdQ.toFixed(1) : qDisplayIcon;
     if (el.touchE) el.touchE.textContent = p.cdE > 0 ? p.cdE.toFixed(1) : eDisplayIcon;
-    if (el.touchDash) el.touchDash.textContent = p.dashCd > 0 ? p.dashCd.toFixed(1) : '💨';
+    if (el.touchDash) el.touchDash.textContent = p.dashCd > 0 ? p.dashCd.toFixed(1) : (ekit.dashIcon || '💨');
 
-    // Ember Surge / Class Ultimate Bar
+    // R Beast Transformation Bar
     const clsDef = EC.getClassDef(s.classId);
     const ultIconEl = el.btnSkillR && el.btnSkillR.querySelector('.skill-ico');
     if (ultIconEl) ultIconEl.textContent = clsDef.ultIcon || '🔥';
-    if (el.btnSkillR) el.btnSkillR.title = `${clsDef.ultName} Ultimate (R)`;
+    if (el.btnSkillR) el.btnSkillR.title = `${clsDef.ultName} Elemental Form (R) — ${clsDef.ultText}`;
     if (el.touchR) el.touchR.textContent = clsDef.ultIcon || '🔥';
-    const surgePct = p.overdriveTimer > 0 ? (p.overdriveTimer / p.stats.overdriveDur) * 100 : p.surge;
+    const isTransformed = p.transformTimer > 0;
+    const surgePct = isTransformed ? (p.transformTimer / Math.max(0.1, p.transformDur || p.stats.overdriveDur)) * 100 : p.surge;
     el.surgeFill.style.height = `${Math.min(100, surgePct)}%`;
-    el.surgeText.textContent = p.overdriveTimer > 0 ? 'MAX' : `${Math.floor(p.surge)}%`;
-    el.btnSkillR.classList.toggle('ready', p.surge >= 100 || p.overdriveTimer > 0);
-    if (el.touchR) el.touchR.classList.toggle('ready', p.surge >= 100 || p.overdriveTimer > 0);
+    el.surgeText.textContent = isTransformed ? `${p.transformTimer.toFixed(1)}s` : `${Math.floor(p.surge)}%`;
+    el.btnSkillR.classList.toggle('ready', p.surge >= 100 || isTransformed);
+    if (el.touchR) el.touchR.classList.toggle('ready', p.surge >= 100 || isTransformed);
 
     // Combo step pips
     const dots = el.comboDots.children;
@@ -615,14 +619,33 @@ EC.UI = (function () {
       html += '</div>';
     } else if (activeTab === 'loadout') {
       const st = EC.Entities.computePlayerStats(s);
-      const forgeLv = s.buildings.forge || 1;
       const cls = EC.getClassDef(s.classId);
+      const ekit = EC.getElementKit(s.classId);
+      // Quick 5-Element Switcher + Instant R Charge for rapid skill testing!
+      html += `<div class="profile-panel" style="margin-bottom:12px">
+        <div class="section-heading" style="margin-top:0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <span>⚡ QUICK ELEMENT TESTER (FULL KIT UNLOCKED)</span>
+          <button class="btn-mini" id="btnTestFillSurge">⚡ Charge R (100%)</button>
+        </div>
+        <div class="class-mini-grid">
+          ${EC.CLASS_ORDER.map(cid => {
+            const c = EC.CLASSES[cid];
+            return `<button type="button" class="class-mini-btn ${cid === s.classId ? 'selected' : ''}" data-quick-element="${cid}" style="--cls-col:${c.color}">
+              <span class="cm-ico">${c.icon}</span>
+              <span class="cm-name">${c.element}</span>
+              <span class="cm-role">${c.ultIcon} ${c.ultName.split(' ').pop()}</span>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>`;
+
       html += `<div class="class-banner" style="border-color:${cls.color}">
         <div class="class-banner-head">
           <span class="class-banner-ico">${cls.icon}</span>
           <div>
             <div class="class-banner-title" style="color:${cls.color}">${cls.name.toUpperCase()} — ${cls.element.toUpperCase()} (${cls.role})</div>
-            <div class="class-banner-sub">Primary: <b>${cls.primaryName}</b> • Ultimate [R]: <b>${cls.ultName}</b></div>
+            <div class="class-banner-sub">LMB: <b>${cls.primaryName}</b> • Shift: <b>${ekit.dashIcon} ${ekit.dashName} (${st.dashCd.toFixed(2)}s)</b></div>
+            <div class="class-banner-sub">Ultimate [R]: <b>${cls.ultIcon} ${cls.ultName}</b> — ${cls.ultText}</div>
           </div>
         </div>
         <div class="class-banner-passive">${cls.passiveText}</div>
@@ -632,31 +655,33 @@ EC.UI = (function () {
         <div><span>Attack</span><b>${st.attack}</b></div>
         <div><span>Crit</span><b>${Math.round(st.critChance * 100)}%</b></div>
         <div><span>Speed</span><b>${st.speed}</b></div>
-        <div><span>CDR</span><b>${Math.round(st.cdr * 100)}%</b></div>
-        <div><span>Counter</span><b>${Math.round(st.counterMult * 100)}%</b></div>
+        <div><span>Shift CD</span><b>${st.dashCd.toFixed(2)}s</b></div>
+        <div><span>DR</span><b>${Math.round(st.dmgReduce * 100)}%</b></div>
       </div>`;
 
-      const ekit = EC.getElementKit(s.classId);
       ['q', 'e'].forEach(slot => {
-        html += `<h3 class="section-heading">${slot === 'q' ? '⚡ Offense Skill [Q]' : '🛡️ Tactical Skill [E]'}</h3><div class="card-grid three">`;
+        html += `<h3 class="section-heading">${slot === 'q' ? '⚡ Offense / Control Skill [Q]' : '🛡️ Tactical Skill [E]'}</h3><div class="card-grid three">`;
         for (const sk of Object.values(EC.SKILLS).filter(x => x.slot === slot)) {
-          const unlocked = forgeLv >= sk.unlockForgeLv || (sk.id === 'turret' && cls.bonus && cls.bonus.unlockTurretEarly);
+          // For Iron, hide duplicate barrier card if turret already represents Iron's signature E
+          if (s.classId === 'iron' && sk.id === 'barrier') continue;
+          const unlocked = true; // Full kit unlocked for testing!
           const equipped = s.equippedSkills[slot] === sk.id;
-          const sIcon = sk.id === 'lance' ? ekit.ballIcon : (sk.id === 'barrier' ? ekit.shieldIcon : sk.icon);
-          const sName = sk.id === 'lance' ? ekit.ballName : (sk.id === 'barrier' ? ekit.shieldName : sk.name);
-          const sDesc = sk.id === 'lance' ? ekit.ballDesc : sk.desc;
-          html += `<div class="game-card ${equipped ? 'equipped' : ''} ${unlocked ? '' : 'locked'}">
+          const isElemQ = sk.id === 'lance';
+          const isElemE = sk.id === 'barrier' || (s.classId === 'iron' && sk.id === 'turret');
+          const sIcon = isElemQ ? ekit.ballIcon : (isElemE ? ekit.shieldIcon : sk.icon);
+          const sName = isElemQ ? ekit.ballName : (isElemE ? ekit.shieldName : sk.name);
+          const sDesc = isElemQ ? ekit.ballDesc : (isElemE ? ekit.shieldDesc : sk.desc);
+          const sCd = isElemQ ? ekit.ballCd : (isElemE ? ekit.shieldCd : sk.cooldown);
+          html += `<div class="game-card ${equipped ? 'equipped' : ''}">
             <div class="card-head">
               <span class="card-icon">${sIcon}</span>
               <div>
                 <div class="card-name">${sName}</div>
-                <div class="card-sub">Cooldown ${sk.cooldown}s</div>
+                <div class="card-sub">Cooldown ${sCd}s</div>
               </div>
             </div>
             <p class="card-desc">${sDesc}</p>
-            ${unlocked
-              ? `<button class="btn-card ${equipped ? 'maxed' : 'can'}" data-equip-skill="${sk.id}" data-slot="${slot}">${equipped ? '✓ EQUIPPED' : 'EQUIP SKILL'}</button>`
-              : `<button class="btn-card" disabled>🔒 Requires Ember Forge Lv ${sk.unlockForgeLv}</button>`}
+            <button class="btn-card ${equipped ? 'maxed' : 'can'}" data-equip-skill="${sk.id}" data-slot="${slot}">${equipped ? '✓ EQUIPPED' : 'EQUIP SKILL'}</button>
           </div>`;
         }
         html += '</div>';
@@ -905,6 +930,33 @@ EC.UI = (function () {
         renderModal();
       };
     });
+
+    el.modalBody.querySelectorAll('[data-quick-element]').forEach(btn => {
+      btn.onclick = () => {
+        const cid = btn.dataset.quickElement;
+        if (g.setActiveClass(cid)) {
+          EC.Audio.play('beacon');
+          const c = EC.getClassDef(cid);
+          showToast(`${c.icon} Switched to ${c.name} (${c.element}) — Full kit ready!`);
+          renderModal();
+        }
+      };
+    });
+
+    const btnTestFillSurge = $('btnTestFillSurge');
+    if (btnTestFillSurge) {
+      btnTestFillSurge.onclick = () => {
+        if (g.player) {
+          g.player.surge = 100;
+          g.player.cdQ = 0;
+          g.player.cdE = 0;
+          g.player.dashCd = 0;
+        }
+        EC.Audio.play('surge');
+        showToast('⚡ R Elemental Form charged to 100%! Press [R] to transform.');
+        closeModal();
+      };
+    }
 
     el.modalBody.querySelectorAll('[data-equip-skill]').forEach(btn => {
       btn.onclick = () => {
@@ -1234,9 +1286,9 @@ EC.UI = (function () {
         <div class="class-pick-detail" style="border-color:${cur.color}">
           <div class="cpd-title" style="color:${cur.color}">${cur.icon} ${cur.name.toUpperCase()}</div>
           <p class="cpd-desc">${cur.summary}</p>
-          <div class="cpd-line"><b>Primary:</b> ${cur.primaryName}</div>
-          <div class="cpd-line"><b>Passive:</b> ${cur.passiveText}</div>
-          <div class="cpd-line"><b>Ultimate [R]:</b> ${cur.ultName} — ${cur.ultText}</div>
+          <div class="cpd-line"><b>LMB:</b> ${cur.primaryName} &nbsp;•&nbsp; <b>Shift:</b> ${EC.getElementKit(selected).dashIcon} ${EC.getElementKit(selected).dashName}</div>
+          <div class="cpd-line"><b>Q:</b> ${EC.getElementKit(selected).ballIcon} ${EC.getElementKit(selected).ballName} &nbsp;•&nbsp; <b>E:</b> ${EC.getElementKit(selected).shieldIcon} ${EC.getElementKit(selected).shieldName}</div>
+          <div class="cpd-line"><b>Ultimate [R]:</b> ${cur.ultIcon} ${cur.ultName} — ${cur.ultText}</div>
         </div>
         <div class="summary-actions">
           <button class="btn-primary" id="btnConfirmClass">LOCK IN ${cur.element.toUpperCase()} &amp; START</button>

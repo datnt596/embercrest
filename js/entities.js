@@ -1,4 +1,4 @@
-// EMBERCREST — Player Combat System, Skills, Turrets, Effects & Loot
+// EMBERCREST — Player Combat System, 5 Elemental Kits, Beast Transforms, Turrets & Effects
 window.EC = window.EC || {};
 
 EC.Entities = (function () {
@@ -9,6 +9,7 @@ EC.Entities = (function () {
     const condenserLv = save.buildings.condenser || 0;
     const shrineLv = save.buildings.shrine || 1;
     const cls = EC.getClassDef(save.classId);
+    const ekit = EC.getElementKit(save.classId);
     const cb = cls.bonus || {};
 
     const lv = save.level || 1;
@@ -22,10 +23,10 @@ EC.Entities = (function () {
     let atkSpeed = 1.0 + (cb.atkSpeed || 0);
     let skillDmg = 1.0;
     let dmgReduce = cb.dmgReduce || 0;
-    let dashCdMult = 1.0 + (cb.dashCdMult || 0);
+    let dashCdMult = 1.0; // Base dash CD comes from ekit.dashCd; relics scale this
     let counterMult = 1.8 + [0, 0, 0.2, 0.4, 0.65][tacticsLv];
     let surgeGain = 1.0 + [0, 0.12, 0.24, 0.36, 0.50][condenserLv] + (cb.surgeGain || 0);
-    let overdriveDur = 6.0;
+    let overdriveDur = ekit.beastDur || 6.0;
     let resourceMult = 1.0 + (cb.resourceMult || 0);
     let pickupRadius = 72 * (1 + (cb.pickupRadius || 0));
     let comboHeal = cb.comboHeal || 0;
@@ -55,6 +56,7 @@ EC.Entities = (function () {
       if (b.critChance) critChance += b.critChance * synergy;
     }
 
+    const baseDashCd = ekit.dashCd || 1.35;
     return {
       maxHp: Math.round(maxHp),
       attack: Math.round(attack),
@@ -64,7 +66,7 @@ EC.Entities = (function () {
       atkSpeed,
       skillDmg,
       dmgReduce: Math.min(0.45, dmgReduce),
-      dashCd: Math.max(0.75, 1.35 * dashCdMult),
+      dashCd: Math.max(0.45, baseDashCd * dashCdMult),
       counterMult,
       surgeGain,
       overdriveDur,
@@ -92,18 +94,40 @@ EC.Entities = (function () {
       parryWindow: 0,
       surge: 0,
       overdriveTimer: 0,
+      // R Beast Transformation state
+      transformTimer: 0,
+      transformDur: stats.overdriveDur,
+      transformType: null,
+      beastTrailCd: 0,
+      beastRegenTick: 0,
       // Combo state
       comboStep: 0,
       comboResetTimer: 0,
       atkCd: 0,
       empoweredCounter: false,
-      // Dash & Perfect Dodge
+      // Dash & Elemental Mobility/Defense Replacements
       dashCd: 0,
       dashTimer: 0,
       dashVx: 0,
       dashVy: 0,
       invulnTimer: 0,
       dodgeTriggeredThisDash: false,
+      rushDashActive: false,
+      rushHitIds: null,
+      // Water E (Transparent + Speed) & Q (Dodge/Counter Stance)
+      transparentTimer: 0,
+      counterStanceTimer: 0,
+      counterStanceMax: 0.5,
+      // Earth Shift (Block replaces Dash)
+      blockTimer: 0,
+      blockPerfectWindow: 0,
+      // Wood Shift (Speed Surge replaces Dash) & E (Sanctuary DR)
+      sprintTimer: 0,
+      sprintGraceTimer: 0,
+      inSanctuary: false,
+      // Iron Shift (Temp Armor replaces Dash)
+      armorBuffTimer: 0,
+      armorPerfectWindow: 0,
       // Skill cooldowns
       cdQ: 0,
       cdE: 0,
@@ -129,127 +153,187 @@ EC.Entities = (function () {
     player.hp = Math.min(player.maxHp, player.hp);
   }
 
-  function moveWithCollision(ent, dx, dy, world) {
+  // Oriented-rectangle collision check for Earth's Stone Rampart wall
+  function pointHitsWall(x, y, radius, wall) {
+    const dx = x - wall.x;
+    const dy = y - wall.y;
+    const c = Math.cos(wall.angle);
+    const s = Math.sin(wall.angle);
+    const lx = dx * c + dy * s;
+    const ly = -dx * s + dy * c;
+    const cx = Math.max(-wall.halfLen, Math.min(wall.halfLen, lx));
+    const cy = Math.max(-wall.halfThick, Math.min(wall.halfThick, ly));
+    return Math.hypot(lx - cx, ly - cy) < radius;
+  }
+
+  function moveWithCollision(ent, dx, dy, world, obstacles = null) {
     const r = ent.radius || 12;
-    const check = (nx, ny) => {
-      return (
-        !world.isSolidAt(nx - r, ny - r) &&
-        !world.isSolidAt(nx + r, ny - r) &&
-        !world.isSolidAt(nx - r, ny + r) &&
-        !world.isSolidAt(nx + r, ny + r)
-      );
+    const hitsObstacle = (nx, ny) => {
+      if (!obstacles || obstacles.length === 0) return false;
+      for (const h of obstacles) {
+        if (h.kind === 'earth_wall') {
+          if (pointHitsWall(nx, ny, r, h)) return h;
+        } else if (h.kind === 'mountain') {
+          if (Math.hypot(nx - h.x, ny - h.y) < r + (h.solidRadius || 28)) return h;
+        }
+      }
+      return false;
     };
-    if (check(ent.x + dx, ent.y)) ent.x += dx;
-    if (check(ent.x, ent.y + dy)) ent.y += dy;
+    const check = (nx, ny) => {
+      if (
+        world.isSolidAt(nx - r, ny - r) ||
+        world.isSolidAt(nx + r, ny - r) ||
+        world.isSolidAt(nx - r, ny + r) ||
+        world.isSolidAt(nx + r, ny + r)
+      ) return false;
+      return !hitsObstacle(nx, ny);
+    };
+    let hitObs = null;
+    if (dx !== 0) {
+      if (check(ent.x + dx, ent.y)) {
+        ent.x += dx;
+      } else {
+        hitObs = hitsObstacle(ent.x + dx, ent.y) || hitObs;
+      }
+    }
+    if (dy !== 0) {
+      if (check(ent.x, ent.y + dy)) {
+        ent.y += dy;
+      } else {
+        hitObs = hitsObstacle(ent.x, ent.y + dy) || hitObs;
+      }
+    }
     // Clamp inside world bounds
     const maxW = world.width * EC.TILE_SIZE - r - 4;
     const maxH = world.height * EC.TILE_SIZE - r - 4;
     ent.x = Math.max(r + 4, Math.min(maxW, ent.x));
     ent.y = Math.max(r + 4, Math.min(maxH, ent.y));
+    return hitObs;
   }
 
   function performPrimaryAttack(game) {
     const p = game.player;
     if (p.atkCd > 0 || p.dashTimer > 0) return false;
 
-    const overdrive = p.overdriveTimer > 0;
-    const speedMult = p.stats.atkSpeed * (overdrive ? 1.35 : 1.0);
+    // Swinging cancels active Block stance so combat feels crisp
+    if (p.blockTimer > 0) {
+      p.blockTimer = 0;
+      p.blockPerfectWindow = 0;
+    }
+
+    const cid = p.classId || 'fire';
+    const transformed = p.transformTimer > 0 && p.transformType === cid;
+    const isPhoenix = transformed && cid === 'fire';
+    const isLeviathan = transformed && cid === 'water';
+    const isTortoise = transformed && cid === 'earth';
+    const isStag = transformed && cid === 'wood';
+    const isTiger = transformed && cid === 'iron';
+
+    const atkSpdBonus = isPhoenix ? 1.35 : (isLeviathan ? 1.30 : (transformed ? 1.12 : 1.0));
+    const speedMult = p.stats.atkSpeed * atkSpdBonus;
 
     p.comboStep = (p.comboResetTimer > 0) ? ((p.comboStep % 3) + 1) : 1;
-    p.comboResetTimer = 0.95;
+    p.comboResetTimer = cid === 'earth' ? 1.35 : 0.95;
 
     const isThird = p.comboStep === 3;
     const isCounter = p.empoweredCounter;
     p.empoweredCounter = false;
 
-    p.atkCd = (isThird ? 0.34 : 0.22) / speedMult;
-
     const angle = p.aimAngle;
     p.facing = Math.cos(angle) >= 0 ? 1 : -1;
-    const cid = p.classId || 'fire';
 
-    // WATER (Flexibility): Aimed ranged Aqua Bolts (3rd shot fires a piercing Tidal Wave that slows!)
+    // =========================================================================
+    // 💧 WATER (Tide Weaver): Aimed Aqua Bolts (same LMB; Leviathan fires 3-bolt fan!)
+    // =========================================================================
     if (cid === 'water') {
       p.atkCd = (isThird ? 0.32 : 0.23) / speedMult;
       let boltDmg = p.stats.attack * (isThird ? 1.42 : 0.96);
       if (isCounter) boltDmg *= p.stats.counterMult;
-      if (overdrive) boltDmg *= 1.2;
+      if (isLeviathan) boltDmg *= 1.15;
       const crit = isCounter || Math.random() < p.stats.critChance;
-      EC.Audio.play(isThird ? 'lance' : 'turret_shot');
-      game.projectiles.push({
-        team: 'player',
-        kind: 'aqua_bolt',
-        x: p.x + Math.cos(angle) * 18,
-        y: p.y + Math.sin(angle) * 18,
-        vx: Math.cos(angle) * (isThird ? 540 : 490),
-        vy: Math.sin(angle) * (isThird ? 540 : 490),
-        angle,
-        radius: isThird ? 14 : 9,
-        damage: Math.round(boltDmg * (crit ? 1.4 : 1.0)),
-        crit,
-        pierce: isThird || isCounter ? 4 : 1,
-        slows: isThird || isCounter,
-        hitIds: new Set(),
-        color: isCounter ? '#ffd166' : (isThird ? '#90e0ef' : '#48cae4'),
-        life: 0.62
-      });
-      // Allow close-range harvesting & crate breaking smoothly for Water too
-      for (const n of game.world.resourceNodes) {
-        if (n.respawnTimer > 0) continue;
-        if (Math.hypot(n.x - p.x, n.y - p.y) <= 84) {
-          n.hp -= 1; n.hitFlash = 0.14; n.shake = 0.18;
-          EC.Audio.play('harvest');
-          game.spawnParticles(n.x, n.y, '#48cae4', 6);
-          if (n.hp <= 0) {
-            n.respawnTimer = 42;
-            game.spawnLootBurst(n.x, n.y, n.kind, Math.round(n.yieldAmt * p.stats.resourceMult));
-          }
-        }
+      EC.Audio.play(isThird || isLeviathan ? 'lance' : 'turret_shot');
+
+      const offsets = isLeviathan ? [-0.22, 0, 0.22] : [0];
+      for (const off of offsets) {
+        const a = angle + off;
+        game.projectiles.push({
+          team: 'player',
+          kind: 'aqua_bolt',
+          x: p.x + Math.cos(a) * 18,
+          y: p.y + Math.sin(a) * 18,
+          vx: Math.cos(a) * (isThird || isLeviathan ? 545 : 495),
+          vy: Math.sin(a) * (isThird || isLeviathan ? 545 : 495),
+          angle: a,
+          radius: isThird || isLeviathan ? 13 : 9,
+          damage: Math.round(boltDmg * (isLeviathan && off !== 0 ? 0.72 : 1.0) * (crit ? 1.4 : 1.0)),
+          crit,
+          pierce: (isThird || isCounter || isLeviathan) ? 4 : 1,
+          slows: isThird || isCounter || isLeviathan,
+          hitIds: new Set(),
+          color: isCounter ? '#ffd166' : (isThird || isLeviathan ? '#90e0ef' : '#48cae4'),
+          life: 0.65
+        });
       }
-      if (game.world.supplyDrop && !game.world.supplyDrop.opened && Math.hypot(game.world.supplyDrop.x - p.x, game.world.supplyDrop.y - p.y) <= 88) {
-        game.world.supplyDrop.hp -= 1; game.world.supplyDrop.hitFlash = 0.14;
-        if (game.world.supplyDrop.hp <= 0) game.openSupplyDrop(game.world.supplyDrop, 'player');
-      }
-      if (game.quickClash && game.quickClash.crates) {
-        for (const cr of game.quickClash.crates) {
-          if (!cr.opened && Math.hypot(cr.x - p.x, cr.y - p.y) <= 88) {
-            cr.hp -= 1; cr.hitFlash = 0.12;
-            if (cr.hp <= 0) EC.QuickClash.claimCrate(game, cr, 'player');
-          }
-        }
-      }
+      harvestAndBreakNearby(game, p, 86, '#48cae4');
       return true;
     }
 
-    // Class-tuned melee profiles (Fire / Earth / Wood / Iron)
-    const lunge = isCounter ? 24 : (isThird ? 18 : (cid === 'wood' ? 13 : 9));
+    // =========================================================================
+    // MELEE PROFILES (Fire / Earth / Wood / Iron)
+    // =========================================================================
+    if (cid === 'earth') {
+      // EARTH: Low hit frequency (slow), very high damage!
+      p.atkCd = (isThird ? 0.58 : 0.44) / speedMult;
+    } else if (cid === 'wood') {
+      p.atkCd = (isThird ? 0.31 : 0.21) / speedMult;
+    } else if (cid === 'iron') {
+      p.atkCd = (isThird ? 0.34 : 0.23) / speedMult;
+    } else {
+      // FIRE: Same classic crisp 3-hit combo!
+      p.atkCd = (isThird ? 0.34 : 0.22) / speedMult;
+    }
+
+    const lunge = isCounter ? 24 : (isThird ? 18 : (cid === 'wood' ? 10 : (cid === 'earth' ? 7 : 9)));
     moveWithCollision(p, Math.cos(angle) * lunge, Math.sin(angle) * lunge, game.world);
 
     let reach = isCounter ? 86 : (isThird ? 78 : 64);
     let arcHalf = isThird ? 1.35 : 1.05;
     let knockMult = 1.0;
     let extraStun = 0;
-    let slashCol = isCounter ? '#ffd166' : (overdrive ? '#ff6b35' : (isThird ? '#ff9f1c' : '#ffd166'));
+    let dmgMult = isThird ? 1.48 : (p.comboStep === 2 ? 1.1 : 1.0);
+    let slashCol = isCounter ? '#ffd166' : (isPhoenix ? '#ff6b35' : (isThird ? '#ff9f1c' : '#ffd166'));
 
     if (cid === 'earth') {
-      reach += 16;
-      arcHalf += 0.35;
-      knockMult = 1.45;
-      extraStun = isThird ? 0.32 : 0.08;
-      slashCol = isCounter ? '#ffd166' : (isThird ? '#c77dff' : '#e0aaff');
+      // Slow, devastating hammer blows
+      reach += 20;
+      arcHalf += 0.38;
+      knockMult = 1.65;
+      extraStun = isThird ? 0.42 : 0.14;
+      dmgMult = isThird ? 2.35 : (p.comboStep === 2 ? 1.85 : 1.68);
+      if (isTortoise) dmgMult *= 1.40;
+      slashCol = isCounter ? '#ffd166' : (isTortoise ? '#e0aaff' : (isThird ? '#c77dff' : '#b185db'));
     } else if (cid === 'wood') {
-      slashCol = isCounter ? '#ffd166' : (isThird ? '#52b788' : '#b7e4c7');
+      // Further hit range, lower base damage (+35% bonus vs rooted enemies!)
+      reach += 42;
+      if (isStag) reach += 26;
+      arcHalf += 0.16;
+      dmgMult *= 0.76;
+      slashCol = isCounter ? '#ffd166' : (isStag ? '#d8f3dc' : (isThird ? '#52b788' : '#95d5b2'));
     } else if (cid === 'iron') {
-      reach += 22;
-      arcHalf = isThird ? 1.05 : 0.78;
-      slashCol = isCounter ? '#ffd166' : (isThird ? '#4cc9f0' : '#f8f9fa');
+      // Nerfed LMB damage, strong knockback shove on 3rd hit to push foes onto Steel Spikes!
+      reach += 16;
+      arcHalf = isThird ? 1.1 : 0.82;
+      dmgMult *= 0.72;
+      knockMult = isThird ? 2.15 : 1.1;
+      slashCol = isCounter ? '#ffd166' : (isTiger ? '#4cc9f0' : (isThird ? '#ced4da' : '#adb5bd'));
+    } else if (isPhoenix) {
+      dmgMult *= 1.30;
     }
 
-    let baseDmg = p.stats.attack * (isThird ? 1.48 : (p.comboStep === 2 ? 1.1 : 1.0));
+    let baseDmg = p.stats.attack * dmgMult;
     if (isCounter) baseDmg *= p.stats.counterMult;
-    if (overdrive) baseDmg *= 1.25;
 
-    EC.Audio.play('slash', isCounter ? 3 : p.comboStep);
+    EC.Audio.play(cid === 'earth' && isThird ? 'slam' : 'slash', isCounter ? 3 : p.comboStep);
 
     // Visual slash arc
     game.effects.push({
@@ -260,13 +344,41 @@ EC.Entities = (function () {
       radius: reach,
       arcHalf,
       color: slashCol,
-      life: 0.16,
-      maxLife: 0.16,
+      life: cid === 'earth' ? 0.22 : 0.16,
+      maxLife: cid === 'earth' ? 0.22 : 0.16,
       flip: p.comboStep === 2
     });
 
+    // Phoenix Transform: 3rd combo hit fires an extra piercing Fire Wave!
+    if (isPhoenix && isThird) {
+      spawnFireWave(game, p, angle, 0.95);
+    }
+
+    // White Tiger Transform: Every LMB fires twin chrome flechettes forward!
+    if (isTiger) {
+      [-0.12, 0.12].forEach(off => {
+        const a = angle + off;
+        game.projectiles.push({
+          team: 'player',
+          kind: 'flechette',
+          x: p.x + Math.cos(a) * 18,
+          y: p.y + Math.sin(a) * 18,
+          vx: Math.cos(a) * 610,
+          vy: Math.sin(a) * 610,
+          angle: a,
+          radius: 7,
+          damage: Math.round(p.stats.attack * 0.55),
+          pierce: 2,
+          hitIds: new Set(),
+          color: '#4cc9f0',
+          life: 0.45
+        });
+      });
+    }
+
     // Hit enemies
     let hitAny = false;
+    const extraCrit = isPhoenix ? 0.20 : 0;
     for (const e of game.enemies) {
       if (e.dead) continue;
       const dx = e.x - p.x;
@@ -278,23 +390,53 @@ EC.Entities = (function () {
       while (diff < -Math.PI) diff += Math.PI * 2;
       if (Math.abs(diff) <= arcHalf || d < 26) {
         hitAny = true;
-        const crit = isCounter || Math.random() < p.stats.critChance;
-        const dmg = Math.round(baseDmg * (crit ? 1.45 : 1.0));
+        const isRootBonus = cid === 'wood' && (e.rootTimer || 0) > 0;
+        const crit = isCounter || isRootBonus || Math.random() < (p.stats.critChance + extraCrit);
+        let dmg = Math.round(baseDmg * (isRootBonus ? 1.38 : 1.0) * (crit ? 1.45 : 1.0));
+        if (cid === 'earth') e.wallSlamReady = Math.max(e.wallSlamReady || 0, 0.45);
         game.damageEnemy(e, dmg, {
           crit,
           knockX: Math.cos(angle) * (isThird || isCounter ? 260 : 120) * knockMult,
           knockY: Math.sin(angle) * (isThird || isCounter ? 260 : 120) * knockMult,
           stun: (isCounter ? 0.65 : (isThird ? 0.18 : 0)) + extraStun,
-          label: isCounter ? 'COUNTER!' : null
+          label: isCounter ? 'COUNTER!' : (isRootBonus ? 'ROOT CRIT!' : (cid === 'iron' && isThird ? 'SHOVE!' : null))
         });
+        if (isStag && isRootBonus) {
+          p.hp = Math.min(p.maxHp, p.hp + 6);
+          game.addFloatText(p.x, p.y - 26, '+6', '#52b788', 11);
+          game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 8, maxRadius: 48, color: '#52b788', life: 0.22, maxLife: 0.22 });
+        }
+      }
+    }
+
+    // Obsidian Tortoise Transform: Every slow LMB swing erupts a seismic tremor ring!
+    if (isTortoise) {
+      const tx = p.x + Math.cos(angle) * 44;
+      const ty = p.y + Math.sin(angle) * 44;
+      const rad = 104;
+      game.effects.push({ type: 'ring', x: tx, y: ty, radius: 14, maxRadius: rad, color: '#c77dff', life: 0.3, maxLife: 0.3 });
+      game.addShake(5);
+      for (const e of game.enemies) {
+        if (e.dead) continue;
+        const d = Math.hypot(e.x - tx, e.y - ty);
+        if (d <= rad + e.radius) {
+          const ang = Math.atan2(e.y - ty, e.x - tx);
+          e.wallSlamReady = Math.max(e.wallSlamReady || 0, 0.45);
+          game.damageEnemy(e, Math.round(p.stats.attack * 0.72), {
+            knockX: Math.cos(ang) * 180,
+            knockY: Math.sin(ang) * 180,
+            stun: 0.32,
+            label: 'TREMOR!'
+          });
+          hitAny = true;
+        }
       }
     }
 
     // Hit enemy turrets
     for (const t of game.turrets) {
       if (t.team !== 'enemy' || t.life <= 0) continue;
-      const d = Math.hypot(t.x - p.x, t.y - p.y);
-      if (d <= reach + 16) {
+      if (Math.hypot(t.x - p.x, t.y - p.y) <= reach + 16) {
         t.hp -= Math.round(baseDmg);
         t.hitFlash = 0.12;
         hitAny = true;
@@ -306,112 +448,141 @@ EC.Entities = (function () {
       }
     }
 
-    // Hit resource nodes (fast 2-hit harvest!)
-    for (const n of game.world.resourceNodes) {
-      if (n.respawnTimer > 0) continue;
-      const d = Math.hypot(n.x - p.x, n.y - p.y);
-      if (d <= reach + 20) {
-        n.hp -= 1;
-        n.hitFlash = 0.14;
-        n.shake = 0.18;
-        EC.Audio.play('harvest');
-        const col = n.kind === 'wood' ? '#52b788' : (n.kind === 'iron' ? '#adb5bd' : '#4cc9f0');
-        game.spawnParticles(n.x, n.y, col, 6);
-        if (n.hp <= 0) {
-          n.respawnTimer = 42;
-          const amt = Math.round(n.yieldAmt * p.stats.resourceMult);
-          game.spawnLootBurst(n.x, n.y, n.kind, amt);
-        }
-      }
-    }
-
-    // Hit Quick Clash Aether Crates / Frontier Supply Drops
-    if (game.world.supplyDrop && !game.world.supplyDrop.opened) {
-      const sd = game.world.supplyDrop;
-      if (Math.hypot(sd.x - p.x, sd.y - p.y) <= reach + 24) {
-        sd.hp -= 1;
-        sd.hitFlash = 0.14;
-        EC.Audio.play('harvest');
-        game.spawnParticles(sd.x, sd.y, '#4cc9f0', 8);
-        if (sd.hp <= 0) game.openSupplyDrop(sd, 'player');
-      }
-    }
-    if (game.quickClash && game.quickClash.crates) {
-      for (const cr of game.quickClash.crates) {
-        if (cr.opened) continue;
-        if (Math.hypot(cr.x - p.x, cr.y - p.y) <= reach + 22) {
-          cr.hp -= 1;
-          cr.hitFlash = 0.12;
-          EC.Audio.play('harvest');
-          game.spawnParticles(cr.x, cr.y, '#4cc9f0', 7);
-          if (cr.hp <= 0) EC.QuickClash.claimCrate(game, cr, 'player');
-        }
-      }
-    }
+    harvestAndBreakNearby(game, p, reach + 20, slashCol);
 
     if (hitAny) {
-      if (isCounter || isThird) {
-        game.hitstop = isCounter ? 0.055 : 0.036;
-        game.addShake(isCounter ? 7 : 4.5);
+      if (isCounter || isThird || cid === 'earth') {
+        game.hitstop = isCounter ? 0.055 : (cid === 'earth' ? 0.045 : 0.036);
+        game.addShake(isCounter ? 7 : (cid === 'earth' ? 6 : 4.5));
       }
       if (isThird && p.stats.comboHeal > 0) {
         p.hp = Math.min(p.maxHp, p.hp + p.stats.comboHeal);
         game.addFloatText(p.x, p.y - 26, `+${p.stats.comboHeal}`, '#52b788');
       }
-      addSurge(p, (isThird ? 11 : 6) * (isCounter ? 1.5 : 1));
+      addSurge(p, (isThird ? 11 : (cid === 'earth' ? 9 : 6)) * (isCounter ? 1.5 : 1));
     }
 
     return true;
   }
 
-  function performDash(game, moveX, moveY) {
-    const p = game.player;
-    if (p.dashCd > 0 || p.dashTimer > 0) return false;
-    const overdrive = p.overdriveTimer > 0;
-    const cid = p.classId || 'fire';
-    const ekit = EC.getElementKit(cid);
-    const angle = (moveX !== 0 || moveY !== 0) ? Math.atan2(moveY, moveX) : p.aimAngle;
-    const dashSpeed = cid === 'water' ? 625 : 560;
-    p.dashTimer = 0.18;
-    p.invulnTimer = 0.26;
-    p.dodgeTriggeredThisDash = false;
-    p.dashVx = Math.cos(angle) * dashSpeed;
-    p.dashVy = Math.sin(angle) * dashSpeed;
-    p.dashCd = p.stats.dashCd * (overdrive ? 0.65 : 1.0);
-    p.facing = Math.cos(angle) >= 0 ? 1 : -1;
-    EC.Audio.play('dash');
-    game.spawnParticles(p.x, p.y, ekit.dashColor, 9);
-    game.effects.push({
-      type: 'ring', x: p.x, y: p.y,
-      radius: 8, maxRadius: 32, color: ekit.dashColor,
-      life: 0.2, maxLife: 0.2
-    });
-    // Elemental Dash signature touch
-    if (cid === 'fire' || cid === 'earth') {
-      const blastRad = cid === 'earth' ? 78 : 66;
-      for (const e of game.enemies) {
-        if (e.dead) continue;
-        const d = Math.hypot(e.x - p.x, e.y - p.y);
-        if (d <= blastRad + e.radius) {
-          const ang = Math.atan2(e.y - p.y, e.x - p.x);
-          game.damageEnemy(e, Math.round(p.stats.attack * 0.45), {
-            knockX: Math.cos(ang) * (cid === 'earth' ? 220 : 90),
-            knockY: Math.sin(ang) * (cid === 'earth' ? 220 : 90),
-            stun: cid === 'earth' ? 0.35 : 0
-          });
+  function harvestAndBreakNearby(game, p, range, fxColor) {
+    for (const n of game.world.resourceNodes) {
+      if (n.respawnTimer > 0) continue;
+      if (Math.hypot(n.x - p.x, n.y - p.y) <= range) {
+        n.hp -= 1; n.hitFlash = 0.14; n.shake = 0.18;
+        EC.Audio.play('harvest');
+        const col = n.kind === 'wood' ? '#52b788' : (n.kind === 'iron' ? '#adb5bd' : '#4cc9f0');
+        game.spawnParticles(n.x, n.y, col, 6);
+        if (n.hp <= 0) {
+          n.respawnTimer = 42;
+          game.spawnLootBurst(n.x, n.y, n.kind, Math.round(n.yieldAmt * p.stats.resourceMult));
         }
       }
     }
+    if (game.world.supplyDrop && !game.world.supplyDrop.opened && Math.hypot(game.world.supplyDrop.x - p.x, game.world.supplyDrop.y - p.y) <= range + 4) {
+      game.world.supplyDrop.hp -= 1; game.world.supplyDrop.hitFlash = 0.14;
+      EC.Audio.play('harvest');
+      game.spawnParticles(game.world.supplyDrop.x, game.world.supplyDrop.y, '#4cc9f0', 8);
+      if (game.world.supplyDrop.hp <= 0) game.openSupplyDrop(game.world.supplyDrop, 'player');
+    }
+    if (game.quickClash && game.quickClash.crates) {
+      for (const cr of game.quickClash.crates) {
+        if (!cr.opened && Math.hypot(cr.x - p.x, cr.y - p.y) <= range + 2) {
+          cr.hp -= 1; cr.hitFlash = 0.12;
+          EC.Audio.play('harvest');
+          game.spawnParticles(cr.x, cr.y, fxColor || '#4cc9f0', 7);
+          if (cr.hp <= 0) EC.QuickClash.claimCrate(game, cr, 'player');
+        }
+      }
+    }
+  }
+
+  // ===========================================================================
+  // DASH / SHIFT SLOT — Distinct per Element!
+  // ===========================================================================
+  function performDash(game, moveX, moveY) {
+    const p = game.player;
+    if (p.dashCd > 0 || p.dashTimer > 0) return false;
+    const cid = p.classId || 'fire';
+    const ekit = EC.getElementKit(cid);
+    const transformed = p.transformTimer > 0 && p.transformType === cid;
+    const cdMult = transformed ? 0.65 : 1.0;
+
+    // 🪨 EARTH: BLOCK REPLACES DASH!
+    if (cid === 'earth') {
+      p.blockTimer = 0.80;
+      p.blockPerfectWindow = 0.35;
+      p.dodgeTriggeredThisDash = false;
+      p.dashCd = p.stats.dashCd * cdMult;
+      EC.Audio.play('barrier');
+      game.spawnParticles(p.x, p.y, '#c77dff', 10);
+      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: 42, color: '#e0aaff', life: 0.26, maxLife: 0.26 });
+      game.addFloatText(p.x, p.y - 28, '🛡️ STONE BRACE!', '#e0aaff', 13);
+      return true;
+    }
+
+    // 🌿 WOOD: HUGE MOVEMENT SPEED SURGE REPLACES DASH!
+    if (cid === 'wood') {
+      p.sprintTimer = 1.65;
+      p.sprintGraceTimer = 0.25;
+      p.invulnTimer = Math.max(p.invulnTimer, 0.25);
+      p.dodgeTriggeredThisDash = false;
+      p.dashCd = p.stats.dashCd * cdMult;
+      EC.Audio.play('dash');
+      game.spawnParticles(p.x, p.y, '#52b788', 12);
+      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: 48, color: '#95d5b2', life: 0.28, maxLife: 0.28 });
+      game.addFloatText(p.x, p.y - 28, '🍃 SYLVAN SPRINT!', '#95d5b2', 13);
+      return true;
+    }
+
+    // ⚙️ IRON: TEMPORARY ARMOR / SHIELD REPLACES DASH!
+    if (cid === 'iron') {
+      p.armorBuffTimer = 2.4;
+      p.armorPerfectWindow = 0.35;
+      p.dodgeTriggeredThisDash = false;
+      const armorAmt = Math.round(p.maxHp * 0.32);
+      p.shield = Math.max(p.shield, armorAmt);
+      p.shieldTimer = Math.max(p.shieldTimer, 2.4);
+      p.dashCd = p.stats.dashCd * cdMult;
+      EC.Audio.play('barrier');
+      game.spawnParticles(p.x, p.y, '#ced4da', 12);
+      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: 44, color: '#4cc9f0', life: 0.26, maxLife: 0.26 });
+      game.addFloatText(p.x, p.y - 28, '⚙️ IRONCLAD ARMOR!', '#f8f9fa', 13);
+      return true;
+    }
+
+    // 🔥 FIRE (Longer CD, Longer Distance) & 💧 WATER (Ultra-Low CD, Shorter Distance)
+    const angle = (moveX !== 0 || moveY !== 0) ? Math.atan2(moveY, moveX) : p.aimAngle;
+    const isFire = cid === 'fire';
+    const dashSpeed = isFire ? 710 : 520;
+    const dashDur = isFire ? 0.24 : 0.13;
+
+    p.dashTimer = dashDur;
+    p.invulnTimer = isFire ? 0.30 : 0.21;
+    p.dodgeTriggeredThisDash = false;
+    p.rushDashActive = false;
+    p.dashVx = Math.cos(angle) * dashSpeed;
+    p.dashVy = Math.sin(angle) * dashSpeed;
+    p.dashCd = p.stats.dashCd * cdMult;
+    p.facing = Math.cos(angle) >= 0 ? 1 : -1;
+
+    EC.Audio.play('dash');
+    game.spawnParticles(p.x, p.y, ekit.dashColor, isFire ? 14 : 7);
+    game.effects.push({
+      type: 'ring', x: p.x, y: p.y,
+      radius: 8, maxRadius: isFire ? 42 : 28, color: ekit.dashColor,
+      life: 0.2, maxLife: 0.2
+    });
     return true;
   }
 
-  function triggerPerfectDodge(game) {
+  function triggerPerfectDodge(game, customLabel = null) {
     const p = game.player;
     if (p.dodgeTriggeredThisDash) return;
     p.dodgeTriggeredThisDash = true;
     p.empoweredCounter = true;
-    p.cdQ = Math.max(0, p.cdQ - 2.5);
-    p.cdE = Math.max(0, p.cdE - 2.5);
+    p.cdQ = Math.max(0, p.cdQ - 2.2);
+    p.cdE = Math.max(0, p.cdE - 2.2);
     addSurge(p, 22);
     game.hitstop = 0.065;
     game.addShake(6);
@@ -424,17 +595,17 @@ EC.Entities = (function () {
     const cid = p.classId || 'fire';
     const ekit = EC.getElementKit(cid);
     if (cid === 'wood') {
-      p.hp = Math.min(p.maxHp, p.hp + 8);
+      p.hp = Math.min(p.maxHp, p.hp + 10);
     }
 
     game.effects.push({
       type: 'ring',
       x: p.x, y: p.y,
-      radius: 14, maxRadius: 72,
+      radius: 14, maxRadius: 76,
       color: ekit.dashColor,
       life: 0.32, maxLife: 0.32
     });
-    game.addFloatText(p.x, p.y - 34, `${ekit.ballIcon} PERFECT DODGE!`, ekit.dashColor, 15);
+    game.addFloatText(p.x, p.y - 34, customLabel || `${ekit.dashIcon} PERFECT DODGE!`, ekit.dashColor, 15);
 
     // Storm Prism Relic bonus lightning zap!
     if (p.stats.dodgeZap) {
@@ -455,71 +626,272 @@ EC.Entities = (function () {
     game.checkAchievements();
   }
 
+  function spawnFireWave(game, p, angle, powerScale = 1.0) {
+    const transformed = p.transformTimer > 0 && p.transformType === 'fire';
+    const dmgScale = p.stats.skillDmg * (transformed ? 1.3 : 1.0) * powerScale;
+    game.projectiles.push({
+      team: 'player',
+      kind: 'fire_wave',
+      x: p.x + Math.cos(angle) * 20,
+      y: p.y + Math.sin(angle) * 20,
+      vx: Math.cos(angle) * 465,
+      vy: Math.sin(angle) * 465,
+      angle,
+      radius: 28,
+      maxRadius: transformed ? 80 : 66,
+      damage: Math.round(p.stats.attack * 1.68 * dmgScale),
+      pierce: 12,
+      hitIds: new Set(),
+      color: '#ff6b35',
+      coreColor: '#fff3b0',
+      life: 0.56,
+      maxLife: 0.56
+    });
+  }
+
+  // Water Q (Tidal Riposte) counter burst when struck during stance
+  function triggerWaterRiposteCounter(game, srcX, srcY) {
+    const p = game.player;
+    p.counterStanceTimer = 0;
+    p.invulnTimer = Math.max(p.invulnTimer, 0.45);
+    p.empoweredCounter = true;
+    p.cdQ *= 0.45; // Rewarding cooldown refund on successful counter!
+    addSurge(p, 24);
+    EC.Audio.play('parry');
+    game.hitstop = 0.065;
+    game.addShake(7);
+
+    const aimAng = (srcX !== undefined && srcY !== undefined)
+      ? Math.atan2(srcY - p.y, srcX - p.x)
+      : p.aimAngle;
+    // Slip gracefully away from the threat
+    moveWithCollision(p, -Math.cos(aimAng) * 42, -Math.sin(aimAng) * 42, game.world);
+    p.facing = Math.cos(aimAng) >= 0 ? 1 : -1;
+
+    game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 14, maxRadius: 96, color: '#48cae4', life: 0.34, maxLife: 0.34 });
+    game.spawnParticles(p.x, p.y, '#90e0ef', 16);
+    game.addFloatText(p.x, p.y - 36, '💧 TIDAL RIPOSTE!', '#90e0ef', 16);
+
+    const dmgScale = p.stats.skillDmg * (p.transformTimer > 0 ? 1.25 : 1.0);
+    // Fire massive piercing hydro counter-torrent back at attacker!
+    game.projectiles.push({
+      team: 'player',
+      kind: 'hydro_counter',
+      x: p.x + Math.cos(aimAng) * 18,
+      y: p.y + Math.sin(aimAng) * 18,
+      vx: Math.cos(aimAng) * 640,
+      vy: Math.sin(aimAng) * 640,
+      angle: aimAng,
+      radius: 26,
+      damage: Math.round(p.stats.attack * 2.45 * dmgScale),
+      pierce: 8,
+      hitIds: new Set(),
+      color: '#48cae4',
+      coreColor: '#ffffff',
+      life: 0.62
+    });
+  }
+
+  // Water Q fallback splash if stance ends without getting hit
+  function fireWaterRiposteFallback(game) {
+    const p = game.player;
+    const ang = p.aimAngle;
+    const dmgScale = p.stats.skillDmg * (p.transformTimer > 0 ? 1.2 : 1.0);
+    EC.Audio.play('turret_shot');
+    game.projectiles.push({
+      team: 'player',
+      kind: 'aqua_bolt',
+      x: p.x + Math.cos(ang) * 18,
+      y: p.y + Math.sin(ang) * 18,
+      vx: Math.cos(ang) * 530,
+      vy: Math.sin(ang) * 530,
+      angle: ang,
+      radius: 14,
+      damage: Math.round(p.stats.attack * 1.12 * dmgScale),
+      crit: false,
+      pierce: 3,
+      slows: true,
+      hitIds: new Set(),
+      color: '#90e0ef',
+      life: 0.45
+    });
+  }
+
+  // ===========================================================================
+  // Q SKILL — Bespoke per Element (plus optional alt Forge skills)
+  // ===========================================================================
   function performSkillQ(game) {
     const p = game.player;
     if (p.cdQ > 0) return false;
     const skillId = game.save.equippedSkills.q || 'lance';
-    const def = EC.SKILLS[skillId];
-    const overdrive = p.overdriveTimer > 0;
-    p.cdQ = def.cooldown * (1 - p.stats.cdr) * (overdrive ? 0.65 : 1.0);
+    const def = EC.SKILLS[skillId] || EC.SKILLS.lance;
+    const cid = p.classId || 'fire';
+    const ekit = EC.getElementKit(cid);
+    const transformed = p.transformTimer > 0 && p.transformType === cid;
+    const cdFactor = (1 - p.stats.cdr) * (transformed && cid === 'water' ? 0.60 : (transformed ? 0.75 : 1.0));
     const angle = p.aimAngle;
     p.facing = Math.cos(angle) >= 0 ? 1 : -1;
-    const dmgScale = p.stats.skillDmg * (overdrive ? 1.25 : 1.0);
+    const dmgScale = p.stats.skillDmg * (transformed ? 1.25 : 1.0);
 
     if (skillId === 'lance') {
-      const cid = p.classId || 'fire';
-      const ekit = EC.getElementKit(cid);
-      const speed = cid === 'iron' ? 660 : (cid === 'earth' ? 510 : 580);
-      const rad = cid === 'earth' ? 15 : 13;
-      const dmgMult = cid === 'fire' ? 1.78 : (cid === 'iron' ? 1.72 : 1.65);
-      EC.Audio.play('lance');
-      game.projectiles.push({
-        team: 'player',
-        kind: 'lance',
-        element: cid,
-        x: p.x + Math.cos(angle) * 18,
-        y: p.y + Math.sin(angle) * 18,
-        startX: p.x,
-        startY: p.y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        angle,
-        radius: rad,
-        damage: Math.round(p.stats.attack * dmgMult * dmgScale),
-        pierce: 6,
-        hitIds: new Set(),
-        color: ekit.ballColor,
-        coreColor: ekit.ballCore,
-        life: 0.68
-      });
-      game.spawnParticles(p.x + Math.cos(angle) * 16, p.y + Math.sin(angle) * 16, ekit.ballColor, 6);
-      game.addShake(3);
-    } else if (skillId === 'slam') {
+      p.cdQ = (ekit.ballCd || def.cooldown) * cdFactor;
+
+      // 🔥 FIRE Q: Cinder Wave (wide sweeping crescent fire wave + Scorch mark)
+      if (cid === 'fire') {
+        EC.Audio.play('lance');
+        spawnFireWave(game, p, angle, 1.0);
+        game.spawnParticles(p.x + Math.cos(angle) * 16, p.y + Math.sin(angle) * 16, '#ff6b35', 10);
+        game.addShake(4);
+        return true;
+      }
+
+      // 💧 WATER Q: Tidal Riposte (low-CD dodge & counter stance!)
+      if (cid === 'water') {
+        p.counterStanceTimer = 0.50;
+        p.counterStanceMax = 0.50;
+        EC.Audio.play('barrier');
+        game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: 42, color: '#48cae4', life: 0.28, maxLife: 0.28 });
+        game.addFloatText(p.x, p.y - 28, '💧 RIPOSTE!', '#90e0ef', 13);
+        return true;
+      }
+
+      // 🪨 EARTH Q: Erupting Peak (summons rock mountain & knocks opponents violently off!)
+      if (cid === 'earth') {
+        EC.Audio.play('slam');
+        const dist = 122;
+        let mx = p.x + Math.cos(angle) * dist;
+        let my = p.y + Math.sin(angle) * dist;
+        if (game.world.isSolidAt(mx, my)) {
+          mx = p.x + Math.cos(angle) * 58;
+          my = p.y + Math.sin(angle) * 58;
+        }
+        // Keep max 2 active peaks
+        const peaks = game.hazards.filter(h => h.kind === 'mountain');
+        if (peaks.length >= 2) peaks[0].life = 0;
+
+        const blastRad = 112;
+        game.hazards.push({
+          team: 'player',
+          kind: 'mountain',
+          x: mx, y: my,
+          radius: blastRad,
+          solidRadius: 30,
+          life: 3.6,
+          maxLife: 3.6
+        });
+        game.effects.push({ type: 'ring', x: mx, y: my, radius: 18, maxRadius: blastRad, color: '#c77dff', life: 0.36, maxLife: 0.36 });
+        game.spawnParticles(mx, my, '#c77dff', 18);
+        game.spawnParticles(mx, my, '#adb5bd', 12);
+        game.addShake(9);
+        game.hitstop = 0.045;
+        game.addFloatText(mx, my - 34, '⛰️ ERUPTING PEAK!', '#e0aaff', 14);
+
+        const burstDmg = Math.round(p.stats.attack * 2.15 * dmgScale);
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          const dx = e.x - mx, dy = e.y - my;
+          const d = Math.hypot(dx, dy);
+          if (d <= blastRad + e.radius) {
+            const ang = d > 1 ? Math.atan2(dy, dx) : angle;
+            e.wallSlamReady = 0.65; // Enables WALL SLAM if knocked into Stone Rampart!
+            game.damageEnemy(e, burstDmg, {
+              crit: true,
+              knockX: Math.cos(ang) * 460,
+              knockY: Math.sin(ang) * 460,
+              stun: 0.72,
+              label: 'LAUNCH!'
+            });
+          }
+        }
+        addSurge(p, 12);
+        return true;
+      }
+
+      // 🌿 WOOD Q: Entangling Roots (root area where enemies are stuck in place!)
+      if (cid === 'wood') {
+        EC.Audio.play('snare');
+        const dist = 142;
+        let rx = p.x + Math.cos(angle) * dist;
+        let ry = p.y + Math.sin(angle) * dist;
+        if (game.world.isSolidAt(rx, ry)) {
+          rx = p.x + Math.cos(angle) * 68;
+          ry = p.y + Math.sin(angle) * 68;
+        }
+        const rad = 108;
+        game.hazards.push({
+          team: 'player',
+          kind: 'root_zone',
+          x: rx, y: ry,
+          radius: rad,
+          life: 3.8,
+          maxLife: 3.8,
+          tickCd: 0.05,
+          damage: Math.round(p.stats.attack * 0.36 * dmgScale)
+        });
+        game.effects.push({ type: 'ring', x: rx, y: ry, radius: 14, maxRadius: rad, color: '#52b788', life: 0.34, maxLife: 0.34 });
+        game.spawnParticles(rx, ry, '#52b788', 16);
+        game.addFloatText(rx, ry - 26, '🌿 ROOTED ZONE!', '#95d5b2', 13);
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          if (Math.hypot(e.x - rx, e.y - ry) <= rad + e.radius) {
+            e.rootTimer = Math.max(e.rootTimer || 0, 2.5);
+            game.addFloatText(e.x, e.y - 24, 'ROOTED!', '#95d5b2', 12);
+          }
+        }
+        addSurge(p, 9);
+        return true;
+      }
+
+      // ⚙️ IRON Q: Steel Spikes (builds persistent damaging spike field!)
+      if (cid === 'iron') {
+        EC.Audio.play('build');
+        const dist = 115;
+        let sx = p.x + Math.cos(angle) * dist;
+        let sy = p.y + Math.sin(angle) * dist;
+        if (game.world.isSolidAt(sx, sy)) {
+          sx = p.x + Math.cos(angle) * 56;
+          sy = p.y + Math.sin(angle) * 56;
+        }
+        const existingSpikes = game.hazards.filter(h => h.kind === 'spikes');
+        if (existingSpikes.length >= 3) existingSpikes[0].life = 0;
+
+        const rad = 78;
+        game.hazards.push({
+          team: 'player',
+          kind: 'spikes',
+          x: sx, y: sy,
+          radius: rad,
+          life: 10.0,
+          maxLife: 10.0,
+          tickCd: 0.05,
+          damage: Math.round(p.stats.attack * 0.56 * dmgScale)
+        });
+        game.effects.push({ type: 'ring', x: sx, y: sy, radius: 12, maxRadius: rad, color: '#adb5bd', life: 0.28, maxLife: 0.28 });
+        game.spawnParticles(sx, sy, '#e9ecef', 14);
+        game.addFloatText(sx, sy - 24, '✴️ STEEL SPIKES!', '#f8f9fa', 13);
+        addSurge(p, 8);
+        return true;
+      }
+    }
+
+    // Optional Generic Forge Alt Skills (Slam / Chakram)
+    p.cdQ = def.cooldown * cdFactor;
+    if (skillId === 'slam') {
       EC.Audio.play('slam');
       moveWithCollision(p, Math.cos(angle) * 58, Math.sin(angle) * 58, game.world);
       const rad = 112;
-      game.effects.push({
-        type: 'ring', x: p.x, y: p.y,
-        radius: 18, maxRadius: rad, color: '#ff9f1c',
-        life: 0.3, maxLife: 0.3
-      });
+      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 18, maxRadius: rad, color: '#ff9f1c', life: 0.3, maxLife: 0.3 });
       game.spawnParticles(p.x, p.y, '#ff9f1c', 16);
       game.addShake(8);
       game.hitstop = 0.04;
       for (const e of game.enemies) {
         if (e.dead) continue;
-        const dx = e.x - p.x;
-        const dy = e.y - p.y;
-        const d = Math.hypot(dx, dy);
+        const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
         if (d <= rad + e.radius) {
           const ang = Math.atan2(dy, dx);
           e.vulnTimer = Math.max(e.vulnTimer || 0, 3.0);
           game.damageEnemy(e, Math.round(p.stats.attack * 2.1 * dmgScale), {
-            crit: true,
-            knockX: Math.cos(ang) * 320,
-            knockY: Math.sin(ang) * 320,
-            stun: 0.55,
-            label: 'SHATTER!'
+            crit: true, knockX: Math.cos(ang) * 320, knockY: Math.sin(ang) * 320, stun: 0.55, label: 'SHATTER!'
           });
         }
       }
@@ -527,83 +899,176 @@ EC.Entities = (function () {
     } else if (skillId === 'chakram') {
       EC.Audio.play('chakram');
       game.projectiles.push({
-        team: 'player',
-        kind: 'chakram',
-        x: p.x + Math.cos(angle) * 16,
-        y: p.y + Math.sin(angle) * 16,
-        vx: Math.cos(angle) * 440,
-        vy: Math.sin(angle) * 440,
-        angle,
-        spin: 0,
-        radius: 13,
+        team: 'player', kind: 'chakram',
+        x: p.x + Math.cos(angle) * 16, y: p.y + Math.sin(angle) * 16,
+        vx: Math.cos(angle) * 440, vy: Math.sin(angle) * 440,
+        angle, spin: 0, radius: 13,
         damage: Math.round(p.stats.attack * 1.28 * dmgScale),
-        bouncesLeft: 4,
-        returning: false,
-        lastHitId: null,
-        color: '#c77dff',
-        life: 2.2
+        bouncesLeft: 4, returning: false, lastHitId: null, color: '#c77dff', life: 2.2
       });
     }
     return true;
+  }
+
+  // ===========================================================================
+  // E SKILL — Bespoke per Element (Iron keeps Auto-Turret!)
+  // ===========================================================================
+  function deployPlayerTurret(game, x, y, angle, overclocked = false) {
+    const p = game.player;
+    const dmgScale = p.stats.skillDmg * (overclocked ? 1.4 : 1.0);
+    const maxTurrets = overclocked ? 3 : 2;
+    const activePlayerTurrets = game.turrets.filter(t => t.team === 'player');
+    if (activePlayerTurrets.length >= maxTurrets) {
+      activePlayerTurrets[0].life = 0;
+    }
+    const finalX = game.world.isSolidAt(x, y) ? p.x : x;
+    const finalY = game.world.isSolidAt(x, y) ? p.y : y;
+    game.turrets.push({
+      team: 'player',
+      x: finalX,
+      y: finalY,
+      hp: overclocked ? 135 : 95,
+      maxHp: overclocked ? 135 : 95,
+      damage: Math.round(p.stats.attack * 0.68 * dmgScale),
+      range: overclocked ? 310 : 275,
+      fireCd: 0.16,
+      fireInterval: overclocked ? 0.28 : 0.42,
+      life: overclocked ? 16.0 : 14.0,
+      maxLife: overclocked ? 16.0 : 14.0,
+      angle,
+      overclocked,
+      hitFlash: 0
+    });
+    game.spawnParticles(finalX, finalY, overclocked ? '#4cc9f0' : '#06d6a0', 12);
+    game.addFloatText(finalX, finalY - 22, overclocked ? '⚡ OVERCLOCK TURRET!' : '🎯 TURRET ONLINE!', overclocked ? '#4cc9f0' : '#06d6a0');
   }
 
   function performSkillE(game) {
     const p = game.player;
     if (p.cdE > 0) return false;
     const skillId = game.save.equippedSkills.e || 'barrier';
-    const def = EC.SKILLS[skillId];
-    const overdrive = p.overdriveTimer > 0;
-    p.cdE = def.cooldown * (1 - p.stats.cdr) * (overdrive ? 0.65 : 1.0);
+    const def = EC.SKILLS[skillId] || EC.SKILLS.barrier;
+    const cid = p.classId || 'fire';
+    const ekit = EC.getElementKit(cid);
+    const transformed = p.transformTimer > 0 && p.transformType === cid;
+    const cdFactor = (1 - p.stats.cdr) * (transformed && cid === 'water' ? 0.60 : (transformed ? 0.75 : 1.0));
     const angle = p.aimAngle;
-    const dmgScale = p.stats.skillDmg * (overdrive ? 1.25 : 1.0);
+    const dmgScale = p.stats.skillDmg * (transformed ? 1.25 : 1.0);
+
+    // Iron keeps Auto-Turret (even if legacy save had 'barrier')
+    if (skillId === 'turret' || (skillId === 'barrier' && cid === 'iron')) {
+      p.cdE = (ekit.shieldCd || EC.SKILLS.turret.cooldown) * cdFactor;
+      EC.Audio.play('turret_deploy');
+      const tx = p.x + Math.cos(angle) * 40;
+      const ty = p.y + Math.sin(angle) * 40;
+      deployPlayerTurret(game, tx, ty, angle, transformed && cid === 'iron');
+      return true;
+    }
 
     if (skillId === 'barrier') {
-      const cid = p.classId || 'fire';
-      const ekit = EC.getElementKit(cid);
-      EC.Audio.play('barrier');
-      const shieldPct = cid === 'earth' ? 0.48 : 0.38;
-      p.shield = Math.round(p.maxHp * shieldPct);
-      p.shieldTimer = cid === 'earth' ? 3.8 : 3.2;
-      p.parryWindow = 0.55;
+      p.cdE = (ekit.shieldCd || def.cooldown) * cdFactor;
+
+      // 🔥 FIRE E: Inferno Rush (damaging dash through enemies + Scorch Detonation!)
+      if (cid === 'fire') {
+        EC.Audio.play('dash');
+        EC.Audio.play('slam');
+        p.dashTimer = 0.22;
+        p.invulnTimer = 0.30;
+        p.dodgeTriggeredThisDash = false;
+        p.rushDashActive = true;
+        p.rushHitIds = new Set();
+        p.dashVx = Math.cos(angle) * 720;
+        p.dashVy = Math.sin(angle) * 720;
+        p.facing = Math.cos(angle) >= 0 ? 1 : -1;
+        game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: 52, color: '#ff6b35', life: 0.24, maxLife: 0.24 });
+        game.spawnParticles(p.x, p.y, '#ff9f1c', 16);
+        game.addFloatText(p.x, p.y - 28, '🔥 INFERNO RUSH!', '#ff9f1c', 14);
+        return true;
+      }
+
+      // 💧 WATER E: Mist Veil (transparent/phased + big move speed increase!)
+      if (cid === 'water') {
+        p.transparentTimer = 2.75;
+        p.invulnTimer = Math.max(p.invulnTimer, 0.40);
+        EC.Audio.play('dash');
+        game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 12, maxRadius: 95, color: '#90e0ef', life: 0.35, maxLife: 0.35 });
+        game.spawnParticles(p.x, p.y, '#caf0f8', 16);
+        game.addFloatText(p.x, p.y - 28, '🌫️ MIST VEIL!', '#caf0f8', 14);
+        // Slow nearby enemies left behind in the mist
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          if (Math.hypot(e.x - p.x, e.y - p.y) <= 105) {
+            e.slowTimer = Math.max(e.slowTimer || 0, 2.2);
+          }
+        }
+        return true;
+      }
+
+      // 🪨 EARTH E: Stone Rampart (raises solid stone wall blocking foes & enemy shots!)
+      if (cid === 'earth') {
+        EC.Audio.play('build');
+        const dist = 80;
+        const wx = p.x + Math.cos(angle) * dist;
+        const wy = p.y + Math.sin(angle) * dist;
+        const wallAngle = angle + Math.PI / 2;
+
+        // Limit active walls to 2
+        const walls = game.hazards.filter(h => h.kind === 'earth_wall');
+        if (walls.length >= 2) walls[0].life = 0;
+
+        const wall = {
+          team: 'player',
+          kind: 'earth_wall',
+          x: wx, y: wy,
+          angle: wallAngle,
+          halfLen: 62,
+          halfThick: 14,
+          life: 6.2,
+          maxLife: 6.2
+        };
+        game.hazards.push(wall);
+        game.effects.push({ type: 'ring', x: wx, y: wy, radius: 12, maxRadius: 68, color: '#c77dff', life: 0.3, maxLife: 0.3 });
+        game.spawnParticles(wx, wy, '#c77dff', 14);
+        game.addShake(5);
+        game.addFloatText(wx, wy - 28, '🧱 STONE RAMPART!', '#e0aaff', 13);
+
+        // Push any overlapping enemy cleanly to the far side of the wall
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          if (pointHitsWall(e.x, e.y, e.radius + 4, wall)) {
+            moveWithCollision(e, Math.cos(angle) * 32, Math.sin(angle) * 32, game.world);
+          }
+        }
+        return true;
+      }
+
+      // 🌿 WOOD E: Sanctuary Canopy (area reducing damage taken + gentle regen!)
       if (cid === 'wood') {
-        p.hp = Math.min(p.maxHp, p.hp + 8);
+        EC.Audio.play('barrier');
+        const existingCanopies = game.hazards.filter(h => h.kind === 'sanctuary');
+        if (existingCanopies.length >= 2) existingCanopies[0].life = 0;
+
+        const rad = 124;
+        game.hazards.push({
+          team: 'player',
+          kind: 'sanctuary',
+          x: p.x, y: p.y,
+          radius: rad,
+          life: 5.8,
+          maxLife: 5.8,
+          tickCd: 0.3,
+          dr: 0.45
+        });
+        game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 14, maxRadius: rad, color: '#74c69d', life: 0.36, maxLife: 0.36 });
+        game.spawnParticles(p.x, p.y, '#b7e4c7', 16);
+        game.addFloatText(p.x, p.y - 30, '🌳 SANCTUARY CANOPY!', '#b7e4c7', 13);
+        return true;
       }
-      game.effects.push({
-        type: 'ring', x: p.x, y: p.y,
-        radius: 12, maxRadius: 44, color: ekit.shieldColor,
-        life: 0.28, maxLife: 0.28
-      });
-      game.spawnParticles(p.x, p.y, ekit.shieldColor, 8);
-      game.addFloatText(p.x, p.y - 26, `${ekit.shieldIcon} ${ekit.shieldName.toUpperCase()}!`, ekit.shieldColor);
-    } else if (skillId === 'turret') {
-      EC.Audio.play('turret_deploy');
-      // Limit player turrets to 2 active
-      const activePlayerTurrets = game.turrets.filter(t => t.team === 'player');
-      if (activePlayerTurrets.length >= 2) {
-        activePlayerTurrets[0].life = 0;
-      }
-      const tx = p.x + Math.cos(angle) * 38;
-      const ty = p.y + Math.sin(angle) * 38;
-      const finalX = game.world.isSolidAt(tx, ty) ? p.x : tx;
-      const finalY = game.world.isSolidAt(tx, ty) ? p.y : ty;
-      game.turrets.push({
-        team: 'player',
-        x: finalX,
-        y: finalY,
-        hp: 90,
-        maxHp: 90,
-        damage: Math.round(p.stats.attack * 0.62 * dmgScale),
-        range: 270,
-        fireCd: 0.2,
-        fireInterval: 0.44,
-        life: 14.0,
-        maxLife: 14.0,
-        angle: angle,
-        hitFlash: 0
-      });
-      game.spawnParticles(finalX, finalY, '#06d6a0', 10);
-      game.addFloatText(finalX, finalY - 22, 'TURRET ONLINE!', '#06d6a0');
-    } else if (skillId === 'snare') {
+    }
+
+    // Optional Generic Alt Skill (Gravity Snare)
+    p.cdE = def.cooldown * cdFactor;
+    if (skillId === 'snare') {
       EC.Audio.play('snare');
       const distThrow = 155;
       let tx = p.x + Math.cos(angle) * distThrow;
@@ -613,228 +1078,267 @@ EC.Entities = (function () {
         ty = p.y + Math.sin(angle) * 70;
       }
       game.hazards.push({
-        team: 'player',
-        kind: 'snare',
-        x: tx, y: ty,
-        radius: 108,
-        life: 3.4,
-        maxLife: 3.4,
-        tickCd: 0,
+        team: 'player', kind: 'snare', x: tx, y: ty,
+        radius: 108, life: 3.4, maxLife: 3.4, tickCd: 0,
         damage: Math.round(p.stats.attack * 0.42 * dmgScale)
       });
-      game.effects.push({
-        type: 'ring', x: tx, y: ty,
-        radius: 108, maxRadius: 20, color: '#b5179e',
-        life: 0.32, maxLife: 0.32
-      });
+      game.effects.push({ type: 'ring', x: tx, y: ty, radius: 108, maxRadius: 20, color: '#b5179e', life: 0.32, maxLife: 0.32 });
     }
     return true;
   }
 
+  // ===========================================================================
+  // R SPECIAL SKILL — 5 Distinct Elemental Beast Transformations!
+  // ===========================================================================
   function performEmberSurge(game) {
     const p = game.player;
     if (p.surge < 100) return false;
+    const cid = p.classId || 'fire';
+    const ekit = EC.getElementKit(cid);
+
     p.surge = 0;
-    p.invulnTimer = Math.max(p.invulnTimer, 0.55);
+    p.invulnTimer = Math.max(p.invulnTimer, 0.65);
     p.cdQ = 0;
     p.cdE = 0;
+    p.dashCd = 0;
 
-    const cid = p.classId || 'fire';
+    const dur = p.stats.overdriveDur || ekit.beastDur || 6.0;
+    p.transformType = cid;
+    p.transformDur = dur;
+    p.transformTimer = dur;
+    p.overdriveTimer = dur;
+    p.beastTrailCd = 0.05;
+    p.beastRegenTick = 0.5;
+
     EC.Audio.play('surge');
-    game.hitstop = 0.075;
-    game.addShake(11);
+    game.hitstop = 0.08;
+    game.addShake(12);
 
-    if (cid === 'water') {
-      // WATER (Flexibility): Maelstrom — 360° tidal shockwave + slow + resets Q/E + 4s flow haste
-      p.overdriveTimer = Math.max(4.0, p.stats.overdriveDur * 0.65);
-      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.16));
-      const rad = 195;
-      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 16, maxRadius: rad, color: '#48cae4', life: 0.45, maxLife: 0.45 });
-      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 8, maxRadius: rad * 0.7, color: '#caf0f8', life: 0.34, maxLife: 0.34 });
-      game.spawnParticles(p.x, p.y, '#48cae4', 24);
-      game.addFloatText(p.x, p.y - 40, '🌊 MAELSTROM! CDs RESET', '#90e0ef', 17);
-      const burstDmg = Math.round(p.stats.attack * 2.4 * p.stats.skillDmg);
+    // 1. 🔥 FIRE — VERMILION PHOENIX
+    if (cid === 'fire') {
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.18));
+      const rad = 180;
+      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 18, maxRadius: rad, color: '#ff6b35', life: 0.46, maxLife: 0.46 });
+      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: rad * 0.7, color: '#ffd166', life: 0.34, maxLife: 0.34 });
+      game.spawnParticles(p.x, p.y, '#ff6b35', 26);
+      game.spawnParticles(p.x, p.y, '#ffd166', 18);
+      game.addFloatText(p.x, p.y - 44, '🔥 LIVING INFERNO!', '#ffd166', 18);
+      const burstDmg = Math.round(p.stats.attack * 3.0 * p.stats.skillDmg);
       for (const e of game.enemies) {
         if (e.dead) continue;
         const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
         if (d <= rad + e.radius) {
           const ang = Math.atan2(dy, dx);
-          e.slowTimer = Math.max(e.slowTimer, 3.8);
+          e.scorchTimer = Math.max(e.scorchTimer || 0, 5.0);
+          game.damageEnemy(e, burstDmg, { crit: true, knockX: Math.cos(ang) * 380, knockY: Math.sin(ang) * 380, stun: 0.8, label: 'INFERNO!' });
+        }
+      }
+      return true;
+    }
+
+    // 2. 💧 WATER — ABYSSAL LEVIATHAN
+    if (cid === 'water') {
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.16));
+      const rad = 200;
+      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 16, maxRadius: rad, color: '#48cae4', life: 0.46, maxLife: 0.46 });
+      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 8, maxRadius: rad * 0.72, color: '#caf0f8', life: 0.34, maxLife: 0.34 });
+      game.spawnParticles(p.x, p.y, '#48cae4', 28);
+      game.addFloatText(p.x, p.y - 44, '🌊 LIVING TIDE!', '#90e0ef', 18);
+      const burstDmg = Math.round(p.stats.attack * 2.3 * p.stats.skillDmg);
+      for (const e of game.enemies) {
+        if (e.dead) continue;
+        const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
+        if (d <= rad + e.radius) {
+          const ang = Math.atan2(dy, dx);
+          e.slowTimer = Math.max(e.slowTimer || 0, 4.0);
           game.damageEnemy(e, burstDmg, { crit: true, knockX: Math.cos(ang) * 420, knockY: Math.sin(ang) * 420, stun: 0.6, label: 'TIDAL!' });
         }
       }
       return true;
     }
 
+    // 3. 🪨 EARTH — OBSIDIAN TORTOISE
     if (cid === 'earth') {
-      // EARTH (Stability): Tectonic Fortress — giant seismic stun slam + 65% Max HP Stone Shield
-      p.shield = Math.max(p.shield, Math.round(p.maxHp * 0.65));
-      p.shieldTimer = 6.5;
-      const rad = 200;
+      p.shield = Math.max(p.shield, Math.round(p.maxHp * 0.55));
+      p.shieldTimer = Math.max(p.shieldTimer, dur);
+      const rad = 205;
       game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 20, maxRadius: rad, color: '#c77dff', life: 0.48, maxLife: 0.48 });
-      game.spawnParticles(p.x, p.y, '#c77dff', 24);
-      game.addFloatText(p.x, p.y - 40, '⛰️ TECTONIC FORTRESS!', '#e0aaff', 17);
-      const burstDmg = Math.round(p.stats.attack * 2.7 * p.stats.skillDmg);
+      game.spawnParticles(p.x, p.y, '#c77dff', 28);
+      game.addFloatText(p.x, p.y - 44, '⛰️ TECTONIC COLOSSUS!', '#e0aaff', 18);
+      const burstDmg = Math.round(p.stats.attack * 2.75 * p.stats.skillDmg);
       for (const e of game.enemies) {
         if (e.dead) continue;
         const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
         if (d <= rad + e.radius) {
           const ang = Math.atan2(dy, dx);
-          game.damageEnemy(e, burstDmg, { crit: true, knockX: Math.cos(ang) * 380, knockY: Math.sin(ang) * 380, stun: 1.5, label: 'QUAKE!' });
+          e.wallSlamReady = 0.7;
+          game.damageEnemy(e, burstDmg, { crit: true, knockX: Math.cos(ang) * 400, knockY: Math.sin(ang) * 400, stun: 1.5, label: 'QUAKE!' });
         }
       }
       return true;
     }
 
+    // 4. 🌿 WOOD — VERDANT STAG
     if (cid === 'wood') {
-      // WOOD (Environmental): Briar Tempest — lingering 7s Living Bramble Field (damages/slows foes + heals you)
-      p.overdriveTimer = Math.max(4.5, p.stats.overdriveDur * 0.75);
-      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.24));
-      const rad = 160;
-      game.hazards.push({
-        team: 'player',
-        kind: 'bramble',
-        x: p.x, y: p.y,
-        radius: rad,
-        life: 7.0,
-        maxLife: 7.0,
-        tickCd: 0,
-        damage: Math.round(p.stats.attack * 0.55 * p.stats.skillDmg)
-      });
-      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 14, maxRadius: rad, color: '#52b788', life: 0.45, maxLife: 0.45 });
-      game.spawnParticles(p.x, p.y, '#52b788', 24);
-      game.addFloatText(p.x, p.y - 40, '🌿 BRIAR TEMPEST!', '#95d5b2', 17);
-      return true;
-    }
-
-    if (cid === 'iron') {
-      // IRON (Construction): Iron Bastion — deploys 2 Overclocked Battle Turrets + 35% Iron Shield
-      p.shield = Math.max(p.shield, Math.round(p.maxHp * 0.35));
-      p.shieldTimer = 5.5;
-      const perp = p.aimAngle + Math.PI / 2;
-      [-46, 46].forEach(offset => {
-        const tx = p.x + Math.cos(perp) * offset;
-        const ty = p.y + Math.sin(perp) * offset;
-        const fx = game.world.isSolidAt(tx, ty) ? p.x : tx;
-        const fy = game.world.isSolidAt(tx, ty) ? p.y : ty;
-        game.turrets.push({
-          team: 'player',
-          x: fx, y: fy,
-          hp: 130, maxHp: 130,
-          damage: Math.round(p.stats.attack * 0.78 * p.stats.skillDmg),
-          range: 310,
-          fireCd: 0.15,
-          fireInterval: 0.34,
-          life: 16.0, maxLife: 16.0,
-          angle: p.aimAngle,
-          hitFlash: 0
-        });
-        game.spawnParticles(fx, fy, '#06d6a0', 12);
-      });
-      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 14, maxRadius: 135, color: '#adb5bd', life: 0.4, maxLife: 0.4 });
-      game.addFloatText(p.x, p.y - 40, '⚙️ IRON BASTION! TWIN TURRETS', '#f8f9fa', 16);
-      const burstDmg = Math.round(p.stats.attack * 1.8 * p.stats.skillDmg);
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.25));
+      const rad = 165;
+      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 14, maxRadius: rad, color: '#52b788', life: 0.46, maxLife: 0.46 });
+      game.spawnParticles(p.x, p.y, '#95d5b2', 26);
+      game.addFloatText(p.x, p.y - 44, '🌳 BRIAR TREANT!', '#b7e4c7', 18);
       for (const e of game.enemies) {
         if (e.dead) continue;
-        const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
-        if (d <= 140 + e.radius) {
-          const ang = Math.atan2(dy, dx);
-          game.damageEnemy(e, burstDmg, { crit: true, knockX: Math.cos(ang) * 320, knockY: Math.sin(ang) * 320, stun: 0.7 });
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= rad + e.radius) {
+          e.rootTimer = Math.max(e.rootTimer || 0, 2.8);
+          game.damageEnemy(e, Math.round(p.stats.attack * 1.65 * p.stats.skillDmg), { crit: true, label: 'BLOOM ROOT!' });
         }
       }
       return true;
     }
 
-    // FIRE (Damage): Ember Surge — massive fiery nova + 6s Overdrive
-    p.overdriveTimer = p.stats.overdriveDur;
-    p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.18));
-    const rad = 165;
-    game.effects.push({
-      type: 'ring', x: p.x, y: p.y,
-      radius: 16, maxRadius: rad, color: '#ff6b35',
-      life: 0.42, maxLife: 0.42
-    });
-    game.effects.push({
-      type: 'ring', x: p.x, y: p.y,
-      radius: 8, maxRadius: rad * 0.72, color: '#ffd166',
-      life: 0.32, maxLife: 0.32
-    });
-    game.spawnParticles(p.x, p.y, '#ff6b35', 22);
-    game.spawnParticles(p.x, p.y, '#ffd166', 14);
-    game.addFloatText(p.x, p.y - 40, '🔥 EMBER SURGE!', '#ff9f1c', 18);
+    // 5. ⚙️ IRON — ARMORED WHITE TIGER
+    p.shield = Math.max(p.shield, Math.round(p.maxHp * 0.40));
+    p.shieldTimer = Math.max(p.shieldTimer, dur);
+    // Overclock all existing player turrets + deploy 1 fresh overclocked turret!
+    for (const t of game.turrets) {
+      if (t.team === 'player') {
+        t.overclocked = true;
+        t.fireInterval = 0.26;
+        t.damage = Math.round(p.stats.attack * 0.92 * p.stats.skillDmg);
+        t.life = Math.max(t.life, 10.0);
+      }
+    }
+    const tx = p.x + Math.cos(p.aimAngle) * 48;
+    const ty = p.y + Math.sin(p.aimAngle) * 48;
+    deployPlayerTurret(game, tx, ty, p.aimAngle, true);
 
-    const burstDmg = Math.round(p.stats.attack * 3.2 * p.stats.skillDmg);
+    game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 16, maxRadius: 155, color: '#4cc9f0', life: 0.42, maxLife: 0.42 });
+    game.spawnParticles(p.x, p.y, '#e9ecef', 24);
+    game.addFloatText(p.x, p.y - 44, '⚙️ SIEGE AUTOMATON!', '#4cc9f0', 17);
+    const burstDmg = Math.round(p.stats.attack * 2.1 * p.stats.skillDmg);
     for (const e of game.enemies) {
       if (e.dead) continue;
-      const dx = e.x - p.x;
-      const dy = e.y - p.y;
-      const d = Math.hypot(dx, dy);
-      if (d <= rad + e.radius) {
+      const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
+      if (d <= 155 + e.radius) {
         const ang = Math.atan2(dy, dx);
-        game.damageEnemy(e, burstDmg, {
-          crit: true,
-          knockX: Math.cos(ang) * 380,
-          knockY: Math.sin(ang) * 380,
-          stun: 0.9,
-          label: 'SURGE!'
-        });
+        game.damageEnemy(e, burstDmg, { crit: true, knockX: Math.cos(ang) * 340, knockY: Math.sin(ang) * 340, stun: 0.75, label: 'OVERCLOCK!' });
       }
     }
     return true;
   }
 
   function addSurge(player, amount) {
-    if (player.overdriveTimer > 0) return;
+    if (player.transformTimer > 0) return;
     player.surge = Math.min(100, player.surge + amount * player.stats.surgeGain);
   }
 
   function damagePlayer(game, rawAmount, srcX, srcY) {
     const p = game.player;
-    // Check Perfect Dodge window!
-    if (p.dashTimer > 0 || p.invulnTimer > 0) {
-      if (p.dashTimer > 0 && !p.dodgeTriggeredThisDash) {
+    const cid = p.classId || 'fire';
+    const transformed = p.transformTimer > 0 && p.transformType === cid;
+
+    // 1. Water Q (Tidal Riposte) Counter Stance!
+    if (p.counterStanceTimer > 0) {
+      triggerWaterRiposteCounter(game, srcX, srcY);
+      return false;
+    }
+
+    // 2. Water E (Mist Veil): Transparent/Phased evasion!
+    if (p.transparentTimer > 0) {
+      game.spawnParticles(p.x, p.y, '#caf0f8', 6);
+      game.addFloatText(p.x, p.y - 26, 'PHASED!', '#90e0ef', 12);
+      return false;
+    }
+
+    // 3. Dash / Sprint Grace / Invulnerability & Perfect Dodge!
+    if (p.dashTimer > 0 || p.sprintGraceTimer > 0 || p.invulnTimer > 0) {
+      if ((p.dashTimer > 0 || p.sprintGraceTimer > 0) && !p.dodgeTriggeredThisDash) {
         triggerPerfectDodge(game);
       }
       return false;
     }
 
-    // Check Barrier Counter-Parry window!
-    if (p.parryWindow > 0 && p.shield > 0) {
-      const cid = p.classId || 'fire';
-      const ekit = EC.getElementKit(cid);
-      p.parryWindow = 0;
-      p.invulnTimer = 0.4;
-      addSurge(p, 24);
-      EC.Audio.play('parry');
-      game.hitstop = 0.065;
-      game.addShake(8);
-      game.effects.push({
-        type: 'ring', x: p.x, y: p.y,
-        radius: 16, maxRadius: 125, color: ekit.shieldColor,
-        life: 0.34, maxLife: 0.34
-      });
-      game.spawnParticles(p.x, p.y, ekit.shieldColor, 14);
-      game.addFloatText(p.x, p.y - 34, ekit.parryLabel, ekit.shieldColor, 15);
-      const parryMult = (cid === 'fire' || cid === 'iron') ? 2.25 : 2.0;
-      const parryStun = cid === 'earth' ? 1.4 : 1.0;
+    // 4. Earth Shift (Stone Brace Block)!
+    if (p.blockTimer > 0) {
+      if (p.blockPerfectWindow > 0 && !p.dodgeTriggeredThisDash) {
+        p.blockPerfectWindow = 0;
+        p.invulnTimer = Math.max(p.invulnTimer, 0.35);
+        triggerPerfectDodge(game, '🪨 PERFECT GUARD!');
+        // Counter-quake slam nearby foes!
+        const rad = transformed ? 145 : 110;
+        game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 14, maxRadius: rad, color: '#c77dff', life: 0.32, maxLife: 0.32 });
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          if (Math.hypot(e.x - p.x, e.y - p.y) <= rad + e.radius) {
+            const ang = Math.atan2(e.y - p.y, e.x - p.x);
+            e.wallSlamReady = 0.5;
+            game.damageEnemy(e, Math.round(p.stats.attack * 1.45), {
+              crit: true, knockX: Math.cos(ang) * 320, knockY: Math.sin(ang) * 320, stun: 0.9, label: 'GUARD SLAM!'
+            });
+          }
+        }
+        return false;
+      }
+      // Standard Block: negate 90% damage + repel melee swarms + knockback immune!
+      const blockedDmg = Math.max(1, Math.round(rawAmount * 0.10));
+      p.hp = Math.max(1, p.hp - blockedDmg);
+      p.invulnTimer = 0.20;
+      EC.Audio.play('hit');
+      game.spawnParticles(p.x, p.y, '#c77dff', 8);
+      game.addFloatText(p.x, p.y - 26, `BLOCKED (-${blockedDmg})`, '#e0aaff', 12);
       for (const e of game.enemies) {
         if (e.dead) continue;
-        const d = Math.hypot(e.x - p.x, e.y - p.y);
-        if (d <= 140) {
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= 82 + e.radius) {
           const ang = Math.atan2(e.y - p.y, e.x - p.x);
-          if (cid === 'water' || cid === 'wood') e.slowTimer = Math.max(e.slowTimer, 2.5);
-          game.damageEnemy(e, Math.round(p.stats.attack * parryMult), {
-            crit: true,
-            knockX: Math.cos(ang) * 330,
-            knockY: Math.sin(ang) * 330,
-            stun: parryStun
+          e.knockVx += Math.cos(ang) * 240;
+          e.knockVy += Math.sin(ang) * 240;
+          if (transformed) e.stunTimer = Math.max(e.stunTimer || 0, 0.5);
+        }
+      }
+      return false;
+    }
+
+    // 5. Iron Shift (Ironclad Plating) Perfect Deflect window!
+    if (p.armorPerfectWindow > 0 && !p.dodgeTriggeredThisDash) {
+      p.armorPerfectWindow = 0;
+      p.invulnTimer = Math.max(p.invulnTimer, 0.35);
+      triggerPerfectDodge(game, '⚙️ IRON DEFLECT!');
+      // Metallic thorns shockwave!
+      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 12, maxRadius: 115, color: '#4cc9f0', life: 0.3, maxLife: 0.3 });
+      for (const e of game.enemies) {
+        if (e.dead) continue;
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= 115 + e.radius) {
+          const ang = Math.atan2(e.y - p.y, e.x - p.x);
+          game.damageEnemy(e, Math.round(p.stats.attack * 1.25), {
+            crit: true, knockX: Math.cos(ang) * 290, knockY: Math.sin(ang) * 290, stun: 0.6, label: 'DEFLECT!'
           });
         }
       }
       return false;
     }
 
-    let dmg = Math.max(1, Math.round(rawAmount * (1 - p.stats.dmgReduce)));
+    // Compute total Damage Reduction (base + Sanctuary Canopy + Iron Armor + Beast Transform!)
+    let totalDR = p.stats.dmgReduce;
+    if (p.inSanctuary) totalDR += 0.45;
+    if (p.armorBuffTimer > 0) totalDR += 0.30;
+    if (transformed && cid === 'earth') totalDR += 0.35;
+    if (transformed && cid === 'iron') totalDR += 0.25;
+    totalDR = Math.min(0.80, totalDR);
+
+    let dmg = Math.max(1, Math.round(rawAmount * (1 - totalDR)));
+
+    // Iron Armor thorns pulse when taking a hit while armored
+    if (p.armorBuffTimer > 0 || (transformed && cid === 'iron')) {
+      for (const e of game.enemies) {
+        if (e.dead) continue;
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= 84 + e.radius) {
+          const ang = Math.atan2(e.y - p.y, e.x - p.x);
+          game.damageEnemy(e, Math.round(p.stats.attack * 0.45), {
+            knockX: Math.cos(ang) * 180, knockY: Math.sin(ang) * 180, label: 'THORNS'
+          });
+        }
+      }
+    }
+
     if (p.shield > 0) {
       const absorbed = Math.min(p.shield, dmg);
       p.shield -= absorbed;
@@ -842,7 +1346,7 @@ EC.Entities = (function () {
       game.spawnParticles(p.x, p.y, '#ffd166', 6);
       if (dmg <= 0) {
         EC.Audio.play('hit');
-        game.addFloatText(p.x, p.y - 24, 'BLOCKED', '#ffd166');
+        game.addFloatText(p.x, p.y - 24, 'ARMORED', '#ffd166', 12);
         return false;
       }
     }
@@ -854,7 +1358,8 @@ EC.Entities = (function () {
     game.addShake(6);
     game.spawnParticles(p.x, p.y, '#e63946', 8);
     game.addFloatText(p.x, p.y - 26, `-${dmg}`, '#ff595e', 14);
-    if (srcX !== undefined) {
+    // Obsidian Tortoise is immune to knockback!
+    if (srcX !== undefined && !(transformed && cid === 'earth')) {
       const ang = Math.atan2(p.y - srcY, p.x - srcX);
       moveWithCollision(p, Math.cos(ang) * 14, Math.sin(ang) * 14, game.world);
     }
@@ -870,10 +1375,13 @@ EC.Entities = (function () {
     computePlayerStats,
     createPlayer,
     refreshPlayerStats,
+    pointHitsWall,
     moveWithCollision,
     performPrimaryAttack,
     performDash,
     triggerPerfectDodge,
+    triggerWaterRiposteCounter,
+    fireWaterRiposteFallback,
     performSkillQ,
     performSkillE,
     performEmberSurge,

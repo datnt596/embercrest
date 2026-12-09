@@ -240,8 +240,22 @@ EC.Game = (function () {
     game.save.equippedSkills = { ...cls.defaultSkills };
     EC.Storage.save(game.save);
     if (game.player) {
-      game.player.classId = classId;
-      EC.Entities.refreshPlayerStats(game.player, game.save, 1.0);
+      const p = game.player;
+      p.classId = classId;
+      p.transformTimer = 0;
+      p.overdriveTimer = 0;
+      p.transformType = null;
+      p.transparentTimer = 0;
+      p.counterStanceTimer = 0;
+      p.blockTimer = 0;
+      p.blockPerfectWindow = 0;
+      p.sprintTimer = 0;
+      p.armorBuffTimer = 0;
+      p.armorPerfectWindow = 0;
+      p.cdQ = 0;
+      p.cdE = 0;
+      p.dashCd = 0;
+      EC.Entities.refreshPlayerStats(p, game.save, 1.0);
     }
     return true;
   }
@@ -918,6 +932,9 @@ EC.Game = (function () {
     const p = game.player;
     if (game.quickClash && game.quickClash.respawnTimer > 0) return;
 
+    const cid = p.classId || 'fire';
+    const ekit = EC.getElementKit(cid);
+
     if (p.atkCd > 0) p.atkCd -= dt;
     if (p.comboResetTimer > 0) p.comboResetTimer -= dt;
     if (p.dashCd > 0) p.dashCd -= dt;
@@ -926,27 +943,99 @@ EC.Game = (function () {
     if (p.invulnTimer > 0) p.invulnTimer -= dt;
     if (p.hitFlash > 0) p.hitFlash -= dt;
     if (p.parryWindow > 0) p.parryWindow -= dt;
+    if (p.transparentTimer > 0) p.transparentTimer -= dt;
+    if (p.blockTimer > 0) p.blockTimer -= dt;
+    if (p.blockPerfectWindow > 0) p.blockPerfectWindow -= dt;
+    if (p.sprintTimer > 0) p.sprintTimer -= dt;
+    if (p.sprintGraceTimer > 0) p.sprintGraceTimer -= dt;
+    if (p.armorBuffTimer > 0) p.armorBuffTimer -= dt;
+    if (p.armorPerfectWindow > 0) p.armorPerfectWindow -= dt;
+
+    // Water Q (Tidal Riposte) stance expiry -> fallback splash shot so Q is never wasted!
+    if (p.counterStanceTimer > 0) {
+      p.counterStanceTimer -= dt;
+      if (p.counterStanceTimer <= 0) {
+        p.counterStanceTimer = 0;
+        EC.Entities.fireWaterRiposteFallback(game);
+      }
+    }
+
     if (p.shieldTimer > 0) {
       p.shieldTimer -= dt;
       if (p.shieldTimer <= 0) p.shield = 0;
     }
-    if (p.overdriveTimer > 0) {
-      p.overdriveTimer -= dt;
-      if (Math.random() < dt * 16) {
-        spawnParticles(p.x + (Math.random() - 0.5) * 18, p.y + (Math.random() - 0.5) * 18, '#ff9f1c', 1);
+
+    // R Elemental Beast Transformation update & distinct movement/passive effects!
+    const transformed = p.transformTimer > 0 && p.transformType === cid;
+    if (p.transformTimer > 0) {
+      p.transformTimer -= dt;
+      p.overdriveTimer = p.transformTimer;
+      p.beastTrailCd -= dt;
+      if (Math.random() < dt * 18) {
+        spawnParticles(p.x + (Math.random() - 0.5) * 26, p.y + (Math.random() - 0.5) * 26, ekit.beastColor, 1);
       }
+      if (cid === 'wood') {
+        // Verdant Stag continuous HP regen (+5% Max HP/s)
+        p.beastRegenTick -= dt;
+        if (p.beastRegenTick <= 0) {
+          p.beastRegenTick = 0.5;
+          const healAmt = Math.max(3, Math.round(p.maxHp * 0.025));
+          if (p.hp < p.maxHp) {
+            p.hp = Math.min(p.maxHp, p.hp + healAmt);
+            addFloatText(p.x, p.y - 28, `+${healAmt}`, '#52b788', 11);
+          }
+        }
+      }
+      if (p.transformTimer <= 0) {
+        p.transformTimer = 0;
+        p.overdriveTimer = 0;
+        p.transformType = null;
+        game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 12, maxRadius: 54, color: ekit.beastColor, life: 0.28, maxLife: 0.28 });
+      }
+    } else if (p.overdriveTimer > 0) {
+      p.overdriveTimer -= dt;
     }
 
     const mv = getMoveVector();
-    const overdrive = p.overdriveTimer > 0;
+    const moving = Math.hypot(mv.x, mv.y) > 0.1;
 
     if (p.dashTimer > 0) {
       p.dashTimer -= dt;
       EC.Entities.moveWithCollision(p, p.dashVx * dt, p.dashVy * dt, game.world);
-      p.afterimages.push({ x: p.x, y: p.y, facing: p.facing, life: 0.16 });
-      const ekit = EC.getElementKit(p.classId || 'fire');
-      if (Math.random() < dt * 45) {
-        spawnParticles(p.x, p.y, ekit.dashColor, 1);
+      p.afterimages.push({ x: p.x, y: p.y, facing: p.facing, life: 0.18 });
+      if (Math.random() < dt * 50) {
+        spawnParticles(p.x, p.y, p.rushDashActive ? '#ff9f1c' : ekit.dashColor, 1);
+      }
+      // Fire E (Inferno Rush): Deal heavy fire damage to enemies dashed through + detonate Scorch!
+      if (p.rushDashActive && p.rushHitIds) {
+        for (const e of game.enemies) {
+          if (e.dead || p.rushHitIds.has(e.id)) continue;
+          if (Math.hypot(e.x - p.x, e.y - p.y) <= p.radius + e.radius + 26) {
+            p.rushHitIds.add(e.id);
+            const ang = Math.atan2(p.dashVy, p.dashVx);
+            const scorched = (e.scorchTimer || 0) > 0;
+            const rushDmg = Math.round(p.stats.attack * 1.85 * p.stats.skillDmg * (transformed ? 1.25 : 1.0));
+            damageEnemy(e, rushDmg, {
+              crit: scorched,
+              knockX: Math.cos(ang) * 260,
+              knockY: Math.sin(ang) * 260,
+              stun: 0.35,
+              label: '🔥 RUSH!'
+            });
+            EC.Entities.addSurge(p, 9);
+            if (scorched) {
+              e.scorchTimer = 0;
+              game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 12, maxRadius: 96, color: '#ffd166', life: 0.3, maxLife: 0.3 });
+              spawnParticles(e.x, e.y, '#ff6b35', 16);
+              game.addShake(7);
+              damageEnemy(e, Math.round(p.stats.attack * 1.15 * p.stats.skillDmg), {
+                crit: true, stun: 0.55, label: '💥 SCORCH BOOM!'
+              });
+              p.hp = Math.min(p.maxHp, p.hp + 10);
+              addFloatText(p.x, p.y - 26, '+10', '#ffd166', 12);
+            }
+          }
+        }
       }
       // Also trigger Perfect Dodge if dashing cleanly near an incoming enemy projectile!
       if (!p.dodgeTriggeredThisDash) {
@@ -957,11 +1046,70 @@ EC.Game = (function () {
           }
         }
       }
+      if (p.dashTimer <= 0) {
+        p.rushDashActive = false;
+        p.rushHitIds = null;
+      }
     } else {
-      const spd = p.stats.speed * (overdrive ? 1.25 : 1.0);
+      let spdMult = 1.0;
+      if (p.blockTimer > 0) spdMult *= 0.35;
+      if (p.sprintTimer > 0) spdMult *= 1.70;
+      if (p.transparentTimer > 0) spdMult *= 1.50;
+      if (transformed) {
+        if (cid === 'fire') spdMult *= 1.25;
+        else if (cid === 'water') spdMult *= 1.35;
+        else if (cid === 'earth') spdMult *= 1.06;
+        else if (cid === 'wood') spdMult *= 1.40;
+        else if (cid === 'iron') spdMult *= 1.20;
+      }
+      const spd = p.stats.speed * spdMult;
       EC.Entities.moveWithCollision(p, mv.x * spd * dt, mv.y * spd * dt, game.world);
-      if (Math.hypot(mv.x, mv.y) > 0.1) {
-        p.walkPhase += dt * 10;
+      if (moving) {
+        p.walkPhase += dt * (10 * Math.min(1.5, spdMult));
+        if ((p.sprintTimer > 0 || p.transparentTimer > 0 || transformed) && Math.random() < dt * 18) {
+          p.afterimages.push({ x: p.x, y: p.y, facing: p.facing, life: 0.15 });
+        }
+        // Beast Transformation movement trails!
+        if (transformed && p.beastTrailCd <= 0) {
+          if (cid === 'fire') {
+            p.beastTrailCd = 0.28;
+            game.hazards.push({
+              team: 'player', kind: 'phoenix_ember', x: p.x, y: p.y,
+              radius: 42, life: 1.5, maxLife: 1.5, tickCd: 0.05,
+              damage: Math.round(p.stats.attack * 0.45)
+            });
+          } else if (cid === 'wood') {
+            p.beastTrailCd = 0.45;
+            game.hazards.push({
+              team: 'player', kind: 'root_zone', x: p.x, y: p.y,
+              radius: 56, life: 2.2, maxLife: 2.2, tickCd: 0.1,
+              damage: Math.round(p.stats.attack * 0.28)
+            });
+          } else if (cid === 'iron') {
+            p.beastTrailCd = 0.85;
+            game.hazards.push({
+              team: 'player', kind: 'spikes', x: p.x, y: p.y,
+              radius: 46, life: 4.5, maxLife: 4.5, tickCd: 0.08,
+              damage: Math.round(p.stats.attack * 0.42)
+            });
+          }
+        }
+      }
+      // Abyssal Leviathan: gliding near/through enemies splashes them!
+      if (transformed && cid === 'water' && p.beastTrailCd <= 0) {
+        let splashed = false;
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          if (Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + 36) {
+            e.slowTimer = Math.max(e.slowTimer || 0, 2.0);
+            damageEnemy(e, Math.round(p.stats.attack * 0.65), { label: 'SPLASH!' });
+            splashed = true;
+          }
+        }
+        if (splashed) {
+          p.beastTrailCd = 0.35;
+          game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 12, maxRadius: 52, color: '#48cae4', life: 0.24, maxLife: 0.24 });
+        }
       }
     }
 
@@ -1261,10 +1409,15 @@ EC.Game = (function () {
         }
       }
 
+      if (pr.kind === 'fire_wave' && pr.maxLife) {
+        const prog = 1 - Math.max(0, pr.life / pr.maxLife);
+        pr.radius = 28 + (pr.maxRadius - 28) * prog;
+      }
+
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
 
-      if (pr.life <= 0 || (pr.kind !== 'chakram' && game.world.isSolidAt(pr.x, pr.y))) {
+      if (pr.life <= 0 || (pr.kind !== 'chakram' && pr.kind !== 'fire_wave' && game.world.isSolidAt(pr.x, pr.y))) {
         spawnParticles(pr.x, pr.y, pr.color, 4);
         game.projectiles.splice(i, 1);
         continue;
@@ -1277,7 +1430,41 @@ EC.Game = (function () {
           if (pr.hitIds && pr.hitIds.has(e.id)) continue;
           if (pr.kind === 'chakram' && pr.lastHitId === e.id) continue;
           if (Math.hypot(e.x - pr.x, e.y - pr.y) <= e.radius + pr.radius) {
-            if (pr.kind === 'lance') {
+            if (pr.kind === 'fire_wave') {
+              pr.hitIds.add(e.id);
+              e.scorchTimer = Math.max(e.scorchTimer || 0, 4.0);
+              damageEnemy(e, pr.damage, {
+                crit: Math.random() < p.stats.critChance,
+                knockX: Math.cos(pr.angle) * 200,
+                knockY: Math.sin(pr.angle) * 200,
+                stun: 0.22,
+                label: 'SCORCH!'
+              });
+              spawnParticles(e.x, e.y, '#ff6b35', 7);
+              EC.Entities.addSurge(p, 7);
+              pr.pierce--;
+              if (pr.pierce <= 0) { remove = true; break; }
+            } else if (pr.kind === 'hydro_counter') {
+              pr.hitIds.add(e.id);
+              e.slowTimer = Math.max(e.slowTimer || 0, 3.2);
+              damageEnemy(e, pr.damage, {
+                crit: true,
+                knockX: Math.cos(pr.angle) * 320,
+                knockY: Math.sin(pr.angle) * 320,
+                stun: 0.65,
+                label: 'COUNTER WAVE!'
+              });
+              spawnParticles(e.x, e.y, '#90e0ef', 8);
+              EC.Entities.addSurge(p, 9);
+              pr.pierce--;
+              if (pr.pierce <= 0) { remove = true; break; }
+            } else if (pr.kind === 'flechette') {
+              pr.hitIds.add(e.id);
+              damageEnemy(e, pr.damage, { crit: Math.random() < p.stats.critChance });
+              EC.Entities.addSurge(p, 3);
+              pr.pierce--;
+              if (pr.pierce <= 0) { remove = true; break; }
+            } else if (pr.kind === 'lance') {
               pr.hitIds.add(e.id);
               const el = pr.element || 'fire';
               const distTraveled = Math.hypot(pr.x - pr.startX, pr.y - pr.startY);
@@ -1351,10 +1538,30 @@ EC.Game = (function () {
         }
         if (remove) game.projectiles.splice(i, 1);
       } else {
-        // Enemy projectile vs player
-        if (Math.hypot(p.x - pr.x, p.y - pr.y) <= p.radius + pr.radius) {
-          EC.Entities.damagePlayer(game, pr.damage, pr.x, pr.y);
+        // Enemy projectile vs Earth's Stone Rampart wall or Erupting Peak mountain!
+        let blockedByTerrain = false;
+        for (const h of game.hazards) {
+          if (h.kind === 'earth_wall' && EC.Entities.pointHitsWall(pr.x, pr.y, pr.radius, h)) {
+            blockedByTerrain = true; break;
+          }
+          if (h.kind === 'mountain' && Math.hypot(pr.x - h.x, pr.y - h.y) <= (h.solidRadius || 28) + pr.radius) {
+            blockedByTerrain = true; break;
+          }
+        }
+        if (blockedByTerrain) {
+          spawnParticles(pr.x, pr.y, '#c77dff', 6);
+          EC.Audio.play('hit');
           game.projectiles.splice(i, 1);
+          continue;
+        }
+        // Enemy projectile vs player (Water transparent Mist Veil lets shots pass right through!)
+        if (Math.hypot(p.x - pr.x, p.y - pr.y) <= p.radius + pr.radius) {
+          if (p.transparentTimer > 0) {
+            if (Math.random() < 0.35) spawnParticles(p.x, p.y, '#caf0f8', 2);
+          } else {
+            EC.Entities.damagePlayer(game, pr.damage, pr.x, pr.y);
+            game.projectiles.splice(i, 1);
+          }
         }
       }
     }
@@ -1413,19 +1620,24 @@ EC.Game = (function () {
   }
 
   function updateHazards(dt) {
+    if (game.player) game.player.inSanctuary = false;
     for (let i = game.hazards.length - 1; i >= 0; i--) {
       const h = game.hazards[i];
       h.life -= dt;
-      if (h.life <= 0) { game.hazards.splice(i, 1); continue; }
+      if (h.life <= 0) {
+        if (h.kind === 'earth_wall' || h.kind === 'mountain') {
+          spawnParticles(h.x, h.y, '#c77dff', 8);
+        }
+        game.hazards.splice(i, 1);
+        continue;
+      }
       if (h.kind === 'snare') {
         h.tickCd -= dt;
         const doTick = h.tickCd <= 0;
         if (doTick) h.tickCd = 0.55;
         for (const e of game.enemies) {
           if (e.dead) continue;
-          const dx = h.x - e.x;
-          const dy = h.y - e.y;
-          const d = Math.hypot(dx, dy);
+          const dx = h.x - e.x, dy = h.y - e.y, d = Math.hypot(dx, dy);
           if (d <= h.radius) {
             e.slowTimer = Math.max(e.slowTimer, 0.4);
             e.vulnTimer = Math.max(e.vulnTimer, 0.8);
@@ -1436,11 +1648,68 @@ EC.Game = (function () {
             if (doTick) damageEnemy(e, h.damage);
           }
         }
+      } else if (h.kind === 'root_zone') {
+        h.tickCd -= dt;
+        const doTick = h.tickCd <= 0;
+        if (doTick) h.tickCd = 0.52;
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius + e.radius * 0.5) {
+            e.rootTimer = Math.max(e.rootTimer || 0, 0.48);
+            e.slowTimer = Math.max(e.slowTimer || 0, 0.6);
+            if (doTick) {
+              damageEnemy(e, h.damage, { label: null });
+              EC.Entities.addSurge(game.player, 2);
+            }
+          }
+        }
+      } else if (h.kind === 'sanctuary') {
+        h.tickCd -= dt;
+        const doTick = h.tickCd <= 0;
+        if (doTick) h.tickCd = 0.75;
+        if (game.player && Math.hypot(game.player.x - h.x, game.player.y - h.y) <= h.radius) {
+          game.player.inSanctuary = true;
+          if (doTick && game.player.hp < game.player.maxHp) {
+            game.player.hp = Math.min(game.player.maxHp, game.player.hp + 6);
+            addFloatText(game.player.x, game.player.y - 26, '+6', '#74c69d', 11);
+          }
+        }
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius) {
+            e.slowTimer = Math.max(e.slowTimer || 0, 0.35);
+          }
+        }
+      } else if (h.kind === 'spikes') {
+        h.tickCd -= dt;
+        const doTick = h.tickCd <= 0;
+        if (doTick) h.tickCd = 0.45;
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius + e.radius * 0.5) {
+            e.slowTimer = Math.max(e.slowTimer || 0, 0.7);
+            if (doTick) {
+              damageEnemy(e, h.damage, { label: 'SPIKE' });
+              spawnParticles(e.x, e.y, '#ced4da', 4);
+              EC.Entities.addSurge(game.player, 3);
+            }
+          }
+        }
+      } else if (h.kind === 'phoenix_ember') {
+        h.tickCd -= dt;
+        const doTick = h.tickCd <= 0;
+        if (doTick) h.tickCd = 0.38;
+        for (const e of game.enemies) {
+          if (e.dead) continue;
+          if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius + e.radius * 0.5) {
+            e.scorchTimer = Math.max(e.scorchTimer || 0, 2.5);
+            if (doTick) damageEnemy(e, h.damage);
+          }
+        }
       } else if (h.kind === 'bramble') {
         h.tickCd -= dt;
         const doTick = h.tickCd <= 0;
         if (doTick) h.tickCd = 0.5;
-        // Heal player while standing inside the Living Bramble Field
         if (doTick && game.player && Math.hypot(game.player.x - h.x, game.player.y - h.y) <= h.radius) {
           const heal = 6;
           game.player.hp = Math.min(game.player.maxHp, game.player.hp + heal);
@@ -1813,8 +2082,10 @@ EC.Game = (function () {
 
   function renderHazards(ctx) {
     for (const h of game.hazards) {
+      const fade = Math.min(1, h.life / 0.5);
       if (h.kind === 'snare') {
         ctx.save();
+        ctx.globalAlpha = fade;
         ctx.strokeStyle = '#c77dff';
         ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2); ctx.stroke();
@@ -1825,8 +2096,160 @@ EC.Game = (function () {
         ctx.arc(h.x, h.y, (h.radius * ((game.time * 2) % 1)), 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
+      } else if (h.kind === 'root_zone') {
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = 'rgba(45, 106, 79, 0.30)';
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#52b788';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2); ctx.stroke();
+        // Tangled vine spokes radiating out
+        ctx.strokeStyle = '#2d6a4f';
+        ctx.lineWidth = 3;
+        for (let k = 0; k < 8; k++) {
+          const a = (Math.PI * 2 * k) / 8 + Math.sin(game.time * 2 + k) * 0.08;
+          ctx.beginPath();
+          ctx.moveTo(h.x, h.y);
+          ctx.lineTo(h.x + Math.cos(a) * h.radius * 0.88, h.y + Math.sin(a) * h.radius * 0.88);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = '#95d5b2';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius * 0.58, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      } else if (h.kind === 'sanctuary') {
+        ctx.save();
+        ctx.globalAlpha = fade;
+        const grd = ctx.createRadialGradient(h.x, h.y, 10, h.x, h.y, h.radius);
+        grd.addColorStop(0, 'rgba(116, 198, 157, 0.32)');
+        grd.addColorStop(0.75, 'rgba(82, 183, 136, 0.16)');
+        grd.addColorStop(1, 'rgba(82, 183, 136, 0.04)');
+        ctx.fillStyle = grd;
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#b7e4c7';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2); ctx.stroke();
+        // Rotating protective leaf nodes
+        for (let k = 0; k < 6; k++) {
+          const a = game.time * 1.1 + (Math.PI * 2 * k) / 6;
+          ctx.fillStyle = '#d8f3dc';
+          ctx.fillRect(h.x + Math.cos(a) * (h.radius - 6) - 3, h.y + Math.sin(a) * (h.radius - 6) - 3, 6, 6);
+        }
+        ctx.restore();
+      } else if (h.kind === 'spikes') {
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = 'rgba(73, 80, 87, 0.34)';
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#adb5bd';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        // Draw razor iron spikes clustered inside the zone
+        const rings = [
+          { r: 0, n: 1 },
+          { r: h.radius * 0.42, n: 5 },
+          { r: h.radius * 0.76, n: 8 }
+        ];
+        for (const rg of rings) {
+          for (let k = 0; k < rg.n; k++) {
+            const a = (Math.PI * 2 * k) / rg.n + rg.r * 0.03;
+            const sx = h.x + Math.cos(a) * rg.r;
+            const sy = h.y + Math.sin(a) * rg.r;
+            ctx.fillStyle = '#343a40';
+            ctx.beginPath();
+            ctx.moveTo(sx - 6, sy + 5);
+            ctx.lineTo(sx, sy - 11);
+            ctx.lineTo(sx + 6, sy + 5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#f8f9fa';
+            ctx.beginPath();
+            ctx.moveTo(sx - 2, sy + 3);
+            ctx.lineTo(sx, sy - 10);
+            ctx.lineTo(sx + 3, sy + 3);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      } else if (h.kind === 'phoenix_ember') {
+        ctx.save();
+        ctx.globalAlpha = fade * 0.7;
+        ctx.fillStyle = 'rgba(255, 107, 53, 0.35)';
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.radius * 0.7, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      } else if (h.kind === 'earth_wall') {
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.translate(h.x, h.y);
+        ctx.rotate(h.angle);
+        // Shadow
+        ctx.fillStyle = 'rgba(0,0,0,0.36)';
+        ctx.fillRect(-h.halfLen - 2, -h.halfThick + 4, h.halfLen * 2 + 4, h.halfThick * 2);
+        // Main stone wall body
+        ctx.fillStyle = '#3d3448';
+        ctx.fillRect(-h.halfLen, -h.halfThick, h.halfLen * 2, h.halfThick * 2);
+        ctx.fillStyle = '#5c4b6e';
+        ctx.fillRect(-h.halfLen + 3, -h.halfThick + 2, h.halfLen * 2 - 6, h.halfThick * 1.1);
+        // Crystal amethyst ridge along top
+        ctx.fillStyle = '#c77dff';
+        for (let bx = -h.halfLen + 8; bx < h.halfLen - 8; bx += 22) {
+          ctx.fillRect(bx, -h.halfThick + 4, 14, 5);
+          ctx.fillStyle = '#e0aaff';
+          ctx.fillRect(bx + 3, -h.halfThick + 5, 6, 2);
+          ctx.fillStyle = '#c77dff';
+        }
+        ctx.strokeStyle = '#e0aaff';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-h.halfLen, -h.halfThick, h.halfLen * 2, h.halfThick * 2);
+        ctx.restore();
+      } else if (h.kind === 'mountain') {
+        ctx.save();
+        ctx.globalAlpha = fade;
+        // Ground fracture ring
+        ctx.fillStyle = 'rgba(157, 78, 221, 0.22)';
+        ctx.beginPath(); ctx.ellipse(h.x, h.y + 8, 40, 18, 0, 0, Math.PI * 2); ctx.fill();
+        // Jagged rock peak silhouette
+        ctx.fillStyle = '#2b2430';
+        ctx.beginPath();
+        ctx.moveTo(h.x - 36, h.y + 12);
+        ctx.lineTo(h.x - 16, h.y - 34);
+        ctx.lineTo(h.x, h.y - 52);
+        ctx.lineTo(h.x + 18, h.y - 28);
+        ctx.lineTo(h.x + 36, h.y + 12);
+        ctx.closePath();
+        ctx.fill();
+        // Lit facet
+        ctx.fillStyle = '#5c4b6e';
+        ctx.beginPath();
+        ctx.moveTo(h.x - 26, h.y + 10);
+        ctx.lineTo(h.x, h.y - 48);
+        ctx.lineTo(h.x + 10, h.y + 10);
+        ctx.closePath();
+        ctx.fill();
+        // Glowing purple crystal vein
+        ctx.fillStyle = '#c77dff';
+        ctx.beginPath();
+        ctx.moveTo(h.x - 4, h.y - 44);
+        ctx.lineTo(h.x + 4, h.y - 18);
+        ctx.lineTo(h.x - 6, h.y - 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#e0aaff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
       } else if (h.kind === 'bramble') {
         ctx.save();
+        ctx.globalAlpha = fade;
         ctx.strokeStyle = '#52b788';
         ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2); ctx.stroke();
@@ -1977,11 +2400,16 @@ EC.Game = (function () {
   function drawPlayer(ctx, p) {
     const cid = p.classId || (game.save && game.save.classId) || 'fire';
     const clsDef = EC.getClassDef(cid);
-    // Dash afterimages
-    const baseSp = EC.Sprites.get(`player_${cid}_0`) || EC.Sprites.get('player_0');
+    const ekit = EC.getElementKit(cid);
+    const transformed = p.transformTimer > 0 && p.transformType === cid;
+
+    // Dash / Sprint / Mist / Beast afterimages
+    const baseSp = transformed
+      ? (EC.Sprites.get(`beast_${cid}_0`) || EC.Sprites.get(`player_${cid}_0`))
+      : (EC.Sprites.get(`player_${cid}_0`) || EC.Sprites.get('player_0'));
     for (const ai of p.afterimages) {
       ctx.save();
-      ctx.globalAlpha = (ai.life / 0.16) * 0.4;
+      ctx.globalAlpha = (ai.life / 0.18) * (p.transparentTimer > 0 ? 0.26 : 0.4);
       ctx.translate(Math.round(ai.x), Math.round(ai.y));
       ctx.scale(ai.facing, 1);
       ctx.drawImage(baseSp, -baseSp.width / 2, -baseSp.height / 2 - 4);
@@ -1989,45 +2417,123 @@ EC.Game = (function () {
     }
 
     // Ground shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.34)';
-    ctx.beginPath(); ctx.ellipse(p.x, p.y + 11, 13, 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = p.transparentTimer > 0 ? 'rgba(72,202,228,0.22)' : 'rgba(0,0,0,0.34)';
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + (transformed ? 14 : 11), transformed ? 19 : 13, transformed ? 8 : 6, 0, 0, Math.PI * 2);
+    ctx.fill();
 
     // Directional aim indicator pip (clean MOBA clarity!)
     if (game.mode !== 'title') {
-      const ax = p.x + Math.cos(p.aimAngle) * 26;
-      const ay = p.y + Math.sin(p.aimAngle) * 26;
+      const ax = p.x + Math.cos(p.aimAngle) * (transformed ? 32 : 26);
+      const ay = p.y + Math.sin(p.aimAngle) * (transformed ? 32 : 26);
       ctx.fillStyle = p.empoweredCounter ? '#ffd166' : clsDef.color;
       ctx.beginPath(); ctx.arc(ax, ay, p.empoweredCounter ? 4.5 : 3.2, 0, Math.PI * 2); ctx.fill();
     }
 
-    // Overdrive or Empowered aura
-    if (p.overdriveTimer > 0 || p.empoweredCounter) {
-      ctx.strokeStyle = p.overdriveTimer > 0 ? clsDef.color : '#ffd166';
+    // Beast Transformation radiant aura ring
+    if (transformed) {
+      ctx.save();
+      ctx.strokeStyle = ekit.beastColor;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 28 + Math.sin(game.time * 16) * 3, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 0.20;
+      ctx.fillStyle = ekit.beastAccent;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    } else if (p.empoweredCounter) {
+      ctx.strokeStyle = '#ffd166';
       ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(p.x, p.y, 20 + Math.sin(game.time * 16) * 2, 0, Math.PI * 2); ctx.stroke();
     }
 
-    // Sprite
-    const frame = Math.floor(p.walkPhase) % 2;
-    const sp = p.hitFlash > 0
-      ? (EC.Sprites.get(`player_${cid}_flash`) || EC.Sprites.get('player_flash'))
-      : (EC.Sprites.get(`player_${cid}_${frame}`) || EC.Sprites.get(`player_${frame}`));
+    // Sprite (Standard Warden OR 22x22 Elemental Beast Form!)
+    const frame = Math.floor(transformed ? game.time * 7 : p.walkPhase) % 2;
+    const sp = transformed
+      ? (p.hitFlash > 0 ? EC.Sprites.get(`beast_${cid}_flash`) : EC.Sprites.get(`beast_${cid}_${frame}`))
+      : (p.hitFlash > 0
+        ? (EC.Sprites.get(`player_${cid}_flash`) || EC.Sprites.get('player_flash'))
+        : (EC.Sprites.get(`player_${cid}_${frame}`) || EC.Sprites.get(`player_${frame}`)));
     ctx.save();
+    if (p.transparentTimer > 0) ctx.globalAlpha = 0.34;
     ctx.translate(Math.round(p.x), Math.round(p.y));
     ctx.scale(p.facing, 1);
-    ctx.drawImage(sp, -sp.width / 2, -sp.height / 2 - 4);
+    ctx.drawImage(sp, -sp.width / 2, -sp.height / 2 - (transformed ? 6 : 4));
     ctx.restore();
 
-    // Elemental Shield ring
-    if (p.shield > 0) {
-      const ekit = EC.getElementKit(cid);
+    // Beast form label & remaining bar
+    if (transformed) {
+      const pct = Math.max(0, p.transformTimer / Math.max(0.1, p.transformDur));
+      ctx.fillStyle = 'rgba(0,0,0,0.65)';
+      ctx.fillRect(p.x - 20, p.y - 34, 40, 4);
+      ctx.fillStyle = ekit.beastColor;
+      ctx.fillRect(p.x - 20, p.y - 34, 40 * pct, 4);
+    }
+
+    // Water E (Mist Veil) shimmering mist ring
+    if (p.transparentTimer > 0) {
       ctx.save();
-      ctx.strokeStyle = p.parryWindow > 0 ? '#ffffff' : ekit.shieldColor;
-      ctx.lineWidth = p.parryWindow > 0 ? 4 : 3;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 23, 0, Math.PI * 2); ctx.stroke();
-      ctx.globalAlpha = 0.18;
+      ctx.strokeStyle = '#caf0f8';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, 22, game.time * 4, game.time * 4 + Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // Water Q (Tidal Riposte) spinning counter stance ring
+    if (p.counterStanceTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#90e0ef';
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 24, game.time * 12, game.time * 12 + Math.PI * 1.4); ctx.stroke();
+      ctx.restore();
+    }
+
+    // Earth Shift (Stone Brace Block) chunky shield arc
+    if (p.blockTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = p.blockPerfectWindow > 0 ? '#ffffff' : '#c77dff';
+      ctx.lineWidth = p.blockPerfectWindow > 0 ? 6 : 4.5;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 25, p.aimAngle - 1.25, p.aimAngle + 1.25);
+      ctx.stroke();
+      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = '#c77dff';
+      ctx.beginPath(); ctx.arc(p.x, p.y, 24, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    // Iron Shift (Ironclad Plating) orbiting steel plates
+    if (p.armorBuffTimer > 0) {
+      ctx.save();
+      for (let k = 0; k < 4; k++) {
+        const a = game.time * 4 + (Math.PI / 2) * k;
+        const px = p.x + Math.cos(a) * 24;
+        const py = p.y + Math.sin(a) * 24;
+        ctx.fillStyle = p.armorPerfectWindow > 0 ? '#ffffff' : '#4cc9f0';
+        ctx.fillRect(px - 4, py - 4, 8, 8);
+      }
+      ctx.restore();
+    }
+
+    // Wood E (Sanctuary Canopy) DR indicator ring on player
+    if (p.inSanctuary) {
+      ctx.save();
+      ctx.strokeStyle = '#74c69d';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 19, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+
+    // Shield ring (Iron Armor / Tortoise Stone Shield / White Tiger)
+    if (p.shield > 0) {
+      ctx.save();
+      ctx.strokeStyle = p.armorPerfectWindow > 0 ? '#ffffff' : ekit.shieldColor;
+      ctx.lineWidth = p.armorPerfectWindow > 0 ? 4 : 2.5;
+      ctx.beginPath(); ctx.arc(p.x, p.y, transformed ? 31 : 23, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 0.14;
       ctx.fillStyle = ekit.shieldColor;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 22, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(p.x, p.y, transformed ? 30 : 22, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
   }
@@ -2059,6 +2565,33 @@ EC.Game = (function () {
     ctx.scale(e.facing, 1);
     ctx.drawImage(sp, -sp.width / 2, -sp.height / 2 - 4);
     ctx.restore();
+
+    // Rooted vine bindings (Wood Q) & Scorch fire mark (Fire Q)
+    if (e.rootTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#52b788';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(e.x - e.radius, e.y + 4); ctx.lineTo(e.x + e.radius, e.y + 12);
+      ctx.moveTo(e.x + e.radius, e.y + 4); ctx.lineTo(e.x - e.radius, e.y + 12);
+      ctx.stroke();
+      ctx.font = '700 9px "Silkscreen", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#090b12';
+      ctx.fillText('ROOTED', e.x + 1, e.y + e.radius + 14);
+      ctx.fillStyle = '#95d5b2';
+      ctx.fillText('ROOTED', e.x, e.y + e.radius + 13);
+      ctx.restore();
+    }
+    if (e.scorchTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#ff6b35';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 6, game.time * 5, game.time * 5 + Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
 
     // Stun stars or Vulnerable mark
     if (e.stunTimer > 0) {
@@ -2097,7 +2630,57 @@ EC.Game = (function () {
     for (const pr of game.projectiles) {
       ctx.save();
       ctx.translate(pr.x, pr.y);
-      if (pr.kind === 'lance') {
+      if (pr.kind === 'fire_wave') {
+        // Wide expanding crescent Fire Wave (Fire Q)
+        ctx.rotate(pr.angle);
+        const r = pr.radius || 34;
+        ctx.strokeStyle = '#ff6b35';
+        ctx.lineWidth = 14;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(-r * 0.35, 0, r, -0.95, 0.95);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.arc(-r * 0.35, 0, r * 0.95, -0.82, 0.82);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(-r * 0.35, 0, r * 0.92, -0.6, 0.6);
+        ctx.stroke();
+        if (Math.random() < 0.6) spawnParticles(pr.x, pr.y, '#ff6b35', 1);
+      } else if (pr.kind === 'hydro_counter') {
+        // Massive surging Tidal Riposte Counter Wave (Water Q)
+        ctx.rotate(pr.angle);
+        const r = pr.radius || 26;
+        ctx.strokeStyle = '#48cae4';
+        ctx.lineWidth = 12;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(-r * 0.3, 0, r * 1.15, -1.0, 1.0);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(-r * 0.3, 0, r * 1.08, -0.75, 0.75);
+        ctx.stroke();
+        if (Math.random() < 0.65) spawnParticles(pr.x, pr.y, '#90e0ef', 1);
+      } else if (pr.kind === 'flechette') {
+        // Armored White Tiger twin chrome flechette
+        ctx.rotate(pr.angle);
+        ctx.fillStyle = '#4cc9f0';
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(-8, -4.5);
+        ctx.lineTo(-4, 0);
+        ctx.lineTo(-8, 4.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-4, -1.5, 12, 3);
+      } else if (pr.kind === 'lance') {
         // Piercing Elementball (Fireball, Waterball, Earthball, Woodball, Ironball)
         const r = pr.radius || 12;
         ctx.fillStyle = pr.color || '#ff6b35';

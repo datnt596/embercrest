@@ -23,6 +23,9 @@ EC.AI = (function () {
       stunTimer: 0,
       vulnTimer: 0,
       slowTimer: 0,
+      rootTimer: 0,
+      scorchTimer: 0,
+      wallSlamReady: 0,
       state: 'idle', // 'idle' | 'chase' | 'windup' | 'dash' | 'cooldown'
       stateTimer: 0.4 + Math.random() * 0.6,
       attackCd: 0.7 + Math.random() * 0.7,
@@ -174,17 +177,32 @@ EC.AI = (function () {
   function updateEnemies(game, dt) {
     const p = game.player;
     const world = game.world;
+    const obstacles = game.hazards.filter(h => h.kind === 'earth_wall' || h.kind === 'mountain');
 
     for (const e of game.enemies) {
       if (e.dead) continue;
       if (e.hitFlash > 0) e.hitFlash -= dt;
       if (e.vulnTimer > 0) e.vulnTimer -= dt;
       if (e.slowTimer > 0) e.slowTimer -= dt;
+      if (e.rootTimer > 0) e.rootTimer -= dt;
+      if (e.scorchTimer > 0) e.scorchTimer -= dt;
+      if (e.wallSlamReady > 0) e.wallSlamReady -= dt;
       if (e.attackCd > 0) e.attackCd -= dt;
 
-      // Apply knockback decay
-      if (Math.hypot(e.knockVx, e.knockVy) > 5) {
-        EC.Entities.moveWithCollision(e, e.knockVx * dt, e.knockVy * dt, world);
+      // Apply knockback decay (and check Earth WALL SLAM combo!)
+      const knockSpd = Math.hypot(e.knockVx, e.knockVy);
+      if (knockSpd > 5) {
+        const hitObs = EC.Entities.moveWithCollision(e, e.knockVx * dt, e.knockVy * dt, world, obstacles);
+        if (hitObs && hitObs.kind === 'earth_wall' && (e.wallSlamReady > 0 || knockSpd > 190)) {
+          e.wallSlamReady = 0;
+          e.knockVx *= -0.2;
+          e.knockVy *= -0.2;
+          game.addShake(7);
+          game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 10, maxRadius: 68, color: '#e0aaff', life: 0.3, maxLife: 0.3 });
+          game.damageEnemy(e, Math.round(p.stats.attack * 1.25), {
+            crit: true, stun: 1.15, label: '🧱 WALL SLAM!'
+          });
+        }
         e.knockVx *= Math.pow(0.002, dt);
         e.knockVy *= Math.pow(0.002, dt);
       }
@@ -225,8 +243,20 @@ EC.AI = (function () {
 
       // Active Dash Execution
       if (e.state === 'dash') {
+        if (e.rootTimer > 0) {
+          e.state = 'chase';
+          e.stateTimer = 0;
+          continue;
+        }
         e.stateTimer -= dt;
-        EC.Entities.moveWithCollision(e, e.vx * dt, e.vy * dt, world);
+        const hitObs = EC.Entities.moveWithCollision(e, e.vx * dt, e.vy * dt, world, obstacles);
+        if (hitObs) {
+          e.state = 'chase';
+          e.stateTimer = 0;
+          e.stunTimer = Math.max(e.stunTimer, 0.35);
+          game.spawnParticles(e.x, e.y, '#c77dff', 8);
+          continue;
+        }
         // Check contact damage with player
         if (Math.hypot(p.x - e.x, p.y - e.y) < p.radius + e.radius + 8) {
           EC.Entities.damagePlayer(game, e.damage, e.x, e.y);
@@ -327,7 +357,12 @@ EC.AI = (function () {
         }
       }
 
-      EC.Entities.moveWithCollision(e, moveVx * dt, moveVy * dt, world);
+      if (e.rootTimer > 0) {
+        moveVx = 0;
+        moveVy = 0;
+      } else {
+        EC.Entities.moveWithCollision(e, moveVx * dt, moveVy * dt, world, obstacles);
+      }
 
       // Trigger telegraphed attacks when off cooldown!
       if (e.attackCd <= 0 && dPlayer < 410) {

@@ -43,6 +43,257 @@ EC.Sprites = (function () {
     return c;
   }
 
+  // --- PURE ELEMENTAL TRANSFORMATION SPRITES (22x22, 2 frames each) ---
+  // 1. Fire: Living Inferno (roaring flame avatar with blazing crown & fire vortex base)
+  const BEAST_FIRE_0 = [
+    '..........rr..........',
+    '.......r.rOOr.r.......',
+    '......rOrOYYOrOr......',
+    '.....rOYYOYYOYYOr.....',
+    '.....rOYYYYYYYYOr.....',
+    '....rOOYYWWWWYYOOr....',
+    '....rOOYWkWWkWYOOr....',
+    '...rOYYOYYYYYYOYYOr...',
+    '..rOYYrOOOOOOOOYrYOr..',
+    '.rOYYOrOOYYYYOOOrYYOr.',
+    '.rOYYOrOOYWWYOOOrYYOr.',
+    '..rOOr.rOYYYYOr.rOOr..',
+    '...rr..rOOYYOOr..rr...',
+    '.......rOOYYOOr.......',
+    '......rOOYYYYOOr......',
+    '.....rOYYOrrOYYOr.....',
+    '......rOOr..rOOr......',
+    '.......rOr..rOr.......',
+    '........r....r........',
+    '......................',
+    '......................',
+    '......................'
+  ];
+  const BEAST_FIRE_1 = [
+    '.........r..r.........',
+    '........rOrOr.........',
+    '.....r.rOYYYYr.r......',
+    '....rOrOYYYYYYOrOr....',
+    '....rOYYYYYYYYYYOr....',
+    '....rOOYYWWWWYYOOr....',
+    '....rOOYWkWWkWYOOr....',
+    '...rOYYOYYYYYYOYYOr...',
+    '..rOYYOrOOOOOOrOYYOr..',
+    '..rOYYrOOYYYYOOrYYOr..',
+    '...rOOrOOYWWYOOrOOr...',
+    '....rr.rOYYYYOr.rr....',
+    '.......rOOYYOOr.......',
+    '......rOYYOOYYOr......',
+    '......rOOrOOOrOr......',
+    '.......rOr..rOr.......',
+    '........r....r........',
+    '......................',
+    '......................',
+    '......................',
+    '......................',
+    '......................'
+  ];
+
+  // 2. Water: Living Tide (surging liquid hydro elemental with swirling wave vortex)
+  const BEAST_WATER_0 = [
+    '.........cccc.........',
+    '.......ccCCCCcc.......',
+    '......cCCWWWWCCc......',
+    '.....cCCWCCCCWCCc.....',
+    '....cCCcCWkkWCcCCc....',
+    '....cCCCWWWWWWCCCc....',
+    '...ccCCCBBBBBBCCCcc...',
+    '..cCCBBBBWWWWBBBBCCc..',
+    '.cCCBBCCcCCCCcCCBBCCc.',
+    '.cCBBc..cCWWCc..cBBCc.',
+    '..ccc...cCCCCc...ccc..',
+    '.......cCCBBCCc.......',
+    '......cCCBBBBCCc......',
+    '.....cCCBBWWBBCCc.....',
+    '....cCCBBCCCCBBCCc....',
+    '...cCBBBCCCCCCBBBCc...',
+    '....ccCCCCCCCCCCcc....',
+    '......ccccWWcccc......',
+    '........cccccc........',
+    '......................',
+    '......................',
+    '......................'
+  ];
+  const BEAST_WATER_1 = [
+    '........cccccc........',
+    '......ccCCWWCCcc......',
+    '.....cCCWWWWWWCCc.....',
+    '.....cCCWCCCCWCCc.....',
+    '....cCCcCWkkWCcCCc....',
+    '....cCCCWWWWWWCCCc....',
+    '..cccCCCBBBBBBCCCccc..',
+    '.cCCBBBBWWWWWWBBBBCCc.',
+    '.cCBBCCccCCCCccCCBBCc.',
+    '..ccc...cCWWCc...ccc..',
+    '.......cCCCCCCc.......',
+    '......cCCBBBBCCc......',
+    '.....cCCBBWWBBCCc.....',
+    '....cCCBBCCCCBBCCc....',
+    '....cCBBBWWWWBBBCc....',
+    '...ccCCCCCCCCCCCCcc...',
+    '.....ccccCCCCcccc.....',
+    '........cccccc........',
+    '......................',
+    '......................',
+    '......................',
+    '......................'
+  ];
+
+  // 3. Earth: Tectonic Colossus (floating crystal-veined stone monolith & giant fists)
+  const BEAST_EARTH_0 = [
+    '........pp..pp........',
+    '.......pPPppPPp.......',
+    '......ddPPPPPPdd......',
+    '.....dDDdPWWPdDDd.....',
+    '.....dDDdPPPPdDDd.....',
+    '..dd.dDDDkPPkDDDd.dd..',
+    '.dDDddDDDDDDDDDDddDDd.',
+    'dDDDDdDDPPWWPPDDdDDDDd',
+    'dDDPPdDDPWWWWPDDdPPDDd',
+    'dDDDDdDDPPWWPPDDdDDDDd',
+    '.dDDd.dDDDDDDDDd.dDDd.',
+    '.dDDd..dDDPPDDd..dDDd.',
+    '..dd...dDDDDDDd...dd..',
+    '.......dDDddDDd.......',
+    '......dDDd..dDDd......',
+    '......dDDd..dDDd......',
+    '......kkk....kkk......',
+    '......................',
+    '......................',
+    '......................',
+    '......................',
+    '......................'
+  ];
+  const BEAST_EARTH_1 = [
+    '......................',
+    '........pp..pp........',
+    '.......pPPppPPp.......',
+    '......ddPPPPPPdd......',
+    '.....dDDdPWWPdDDd.....',
+    '..dd.dDDdPPPPdDDd.dd..',
+    '.dDDddDDDkPPkDDDddDDd.',
+    'dDDDDdDDDDDDDDDDdDDDDd',
+    'dDDPPdDDPPWWPPDDdPPDDd',
+    'dDDDDdDDPWWWWPDDdDDDDd',
+    '.dDDd.dDDPPWWDDd.dDDd.',
+    '.dDDd..dDDDDDDd..dDDd.',
+    '..dd...dDDPPDDd...dd..',
+    '.......dDDddDDd.......',
+    '......dDDd..dDDd......',
+    '......kkk....kkk......',
+    '......................',
+    '......................',
+    '......................',
+    '......................',
+    '......................',
+    '......................'
+  ];
+
+  // 4. Wood: Briar Treant (towering bark-and-leaf spirit with whipping vine arms & roots)
+  const BEAST_WOOD_0 = [
+    '.....ggLLLLLLLLgg.....',
+    '...ggGGLLLLLLLLGGgg...',
+    '..gGGGLLGGGGGGLLGGGg..',
+    '..gGGGGGGGGGGGGGGGGg..',
+    '...gGGGddddddddGGGg...',
+    '....ggdDDLLLLDDdgg....',
+    '.....gdDLkDDkLDdg.....',
+    '..gg..dDDDDDDDDd..gg..',
+    '.gGGggdDDGGGGDDdggGGg.',
+    'gGLLGGdDDGLLGDDdGGLLGg',
+    'gGGgg.dDDGGGGDDd.ggGGg',
+    '.gg...dDDDDDDDDd...gg.',
+    '......dDDddddDDd......',
+    '.....dDDd.dd.dDDd.....',
+    '....dDDd..dd..dDDd....',
+    '...gDDd..dDDd..dDDg...',
+    '...ggg...gggg...ggg...',
+    '......................',
+    '......................',
+    '......................',
+    '......................',
+    '......................'
+  ];
+  const BEAST_WOOD_1 = [
+    '......................',
+    '.....ggLLLLLLLLgg.....',
+    '...ggGGLLLLLLLLGGgg...',
+    '..gGGGLLGGGGGGLLGGGg..',
+    '..gGGGGGGGGGGGGGGGGg..',
+    '...gGGGddddddddGGGg...',
+    '....ggdDDLLLLDDdgg....',
+    '.gg..gdDLkDDkLDdg..gg.',
+    'gGGgg.dDDDDDDDDd.ggGGg',
+    'gGLLGgdDDGGGGDDdgGLLGg',
+    '.gGGg.dDDGLLGDDd.gGGg.',
+    '..gg..dDDGGGGDDd..gg..',
+    '......dDDDDDDDDd......',
+    '.....dDDdd..ddDDd.....',
+    '....dDDd......dDDd....',
+    '....ggg........ggg....',
+    '......................',
+    '......................',
+    '......................',
+    '......................',
+    '......................',
+    '......................'
+  ];
+
+  // 5. Iron: Siege Automaton (heavy chrome mech with twin shoulder turrets & reactor core)
+  const BEAST_IRON_0 = [
+    '..cc..............cc..',
+    '.cCCc...mmmmmm...cCCc.',
+    '.cMMc..mMMMMMMm..cMMc.',
+    '..mm..mMMCCCCMMm..mm..',
+    '..mm..mMCWWWWCMm..mm..',
+    '.mMMmmMMMMMMMMMMmmMMm.',
+    'mMMMMMMMWWWWWWWMMMMMMm',
+    'mMMCCMMMWCCCCCWMMCCMMm',
+    'mMMMMMMMWCWWWCWMMMMMMm',
+    'mMMmmMMMWCCCCCWMMmmMMm',
+    '.mm..mMMMWWWWWMMm..mm.',
+    '.....mMMMMMMMMMMm.....',
+    '.....mMMmmmmmmMMm.....',
+    '....mMMMm....mMMMm....',
+    '....mMMm......mMMm....',
+    '...mMMMm......mMMMm...',
+    '...ccccc......ccccc...',
+    '......................',
+    '......................',
+    '......................',
+    '......................',
+    '......................'
+  ];
+  const BEAST_IRON_1 = [
+    '......................',
+    '..cc..............cc..',
+    '.cCCc...mmmmmm...cCCc.',
+    '.cMMc..mMMMMMMm..cMMc.',
+    '..mm..mMMCCCCMMm..mm..',
+    '.mMMmmMMMCWWCMMMmmMMm.',
+    'mMMMMMMMWWWWWWWMMMMMMm',
+    'mMMCCMMMWCCCCCWMMCCMMm',
+    'mMMMMMMMWCWWWCWMMMMMMm',
+    'mMMmmMMMWCCCCCWMMmmMMm',
+    '.mm..mMMMWWWWWMMm..mm.',
+    '.....mMMMMMMMMMMm.....',
+    '.....mMMmmmmmmMMm.....',
+    '.....mMMm....mMMm.....',
+    '....mMMMm....mMMMm....',
+    '....cccc......cccc....',
+    '......................',
+    '......................',
+    '......................',
+    '......................',
+    '......................',
+    '......................'
+  ];
+
   // --- PLAYER WARDEN SPRITES (16x16, 2 frames) ---
   const WARDEN_F1 = [
     '.....yyyyyy.....',
@@ -539,6 +790,36 @@ EC.Sprites = (function () {
     cache.player_0 = cache.player_fire_0;
     cache.player_1 = cache.player_fire_1;
     cache.player_flash = cache.player_fire_flash;
+
+    // 5 Elemental R Beast Transformation Sprites (22x22 scaled 2x = 44x44px)
+    const beastSpecs = {
+      fire: {
+        f0: BEAST_FIRE_0, f1: BEAST_FIRE_1,
+        pal: { r: '#c1121f', O: '#ff6b35', Y: '#ffd166', W: '#ffffff', k: '#1d1e2c' }
+      },
+      water: {
+        f0: BEAST_WATER_0, f1: BEAST_WATER_1,
+        pal: { c: '#0077b6', C: '#48cae4', B: '#1d4e89', W: '#e0fbfc', k: '#091526' }
+      },
+      earth: {
+        f0: BEAST_EARTH_0, f1: BEAST_EARTH_1,
+        pal: { d: '#2b2430', D: '#5c4b51', p: '#7b2cbf', P: '#c77dff', W: '#f3d9fa', S: '#9d4edd', k: '#111218' }
+      },
+      wood: {
+        f0: BEAST_WOOD_0, f1: BEAST_WOOD_1,
+        pal: { g: '#1b4332', G: '#52b788', L: '#d8f3dc', d: '#4a311f', D: '#7f5539', k: '#0f1f17' }
+      },
+      iron: {
+        f0: BEAST_IRON_0, f1: BEAST_IRON_1,
+        pal: { m: '#343a40', M: '#adb5bd', W: '#f8f9fa', c: '#0077b6', C: '#4cc9f0', k: '#14171f' }
+      }
+    };
+    for (const cid of Object.keys(beastSpecs)) {
+      const b = beastSpecs[cid];
+      cache[`beast_${cid}_0`] = makeSprite(b.f0, b.pal, 2);
+      cache[`beast_${cid}_1`] = makeSprite(b.f1, b.pal, 2);
+      cache[`beast_${cid}_flash`] = makeFlash(cache[`beast_${cid}_0`]);
+    }
 
     // Enemy Scout
     const sPal = {
