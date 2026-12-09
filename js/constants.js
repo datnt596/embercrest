@@ -501,10 +501,10 @@ EC.CLASSES = {
     ultName: 'Living Inferno',
     ultIcon: '🔥',
     summary: 'Relentless fire diver. Long-range Blaze Leap, wide Cinder Wave (Scorch), and Inferno Rush damaging dash.',
-    passiveText: '+20% Attack • +15% Atk Speed • +10% Crit • Burning Scorch DoT',
-    ultText: 'Become Living Inferno (6s): +30% Atk, +20% Crit, +25% Speed, +35% Atk Spd, flame trails & wide wave finishers.',
+    passiveText: '+10% Attack • +11% Atk Speed • +10% Crit • Melts Shields & Armor',
+    ultText: 'Become Living Inferno (6s): +22% Atk, +20% Crit, +25% Speed, +35% Atk Spd, flame trails & wide wave finishers.',
     defaultSkills: { q: 'lance', e: 'barrier' },
-    bonus: { atkMult: 0.20, atkSpeed: 0.15, critChance: 0.10, surgeGain: 0.15 }
+    bonus: { atkMult: 0.10, atkSpeed: 0.11, critChance: 0.10, surgeGain: 0.15 }
   },
   water: {
     id: 'water',
@@ -518,10 +518,10 @@ EC.CLASSES = {
     ultName: 'Living Tide',
     ultIcon: '🌊',
     summary: 'Untouchable flow skirmisher. Rapid micro-dashes, low-CD Tidal Riposte dodge-counter, and transparent Mist Veil.',
-    passiveText: '-20% Skill CDs • Ultra-Low Dash CD • +10% Move Speed',
+    passiveText: '-18% Skill CDs • Ultra-Low Dash CD • +10% Move Speed',
     ultText: 'Dissolve into Living Tide (6s): +35% Speed, +30% Atk Spd, -40% CDs, 3-bolt hydro fan & splash phasing.',
     defaultSkills: { q: 'lance', e: 'barrier' },
-    bonus: { cdr: 0.20, dashCdMult: -0.45, speedMult: 0.10 }
+    bonus: { cdr: 0.18, dashCdMult: -0.45, speedMult: 0.10 }
   },
   earth: {
     id: 'earth',
@@ -535,10 +535,10 @@ EC.CLASSES = {
     ultName: 'Tectonic Colossus',
     ultIcon: '⛰️',
     summary: 'Unbreakable terrain master. Slow crushing blows, Stone Brace block (replaces Dash), Erupting Peak mountain, and Stone Rampart wall.',
-    passiveText: '+60 Max HP • 22% Damage Reduction • Wall-Slam Combo (E + Q)',
-    ultText: 'Become Tectonic Colossus (6.5s): 65% Stone Shield, +35% DR, +40% Atk, +20% Spd, +25% Atk Spd, quake footsteps & 145px tremor slams.',
+    passiveText: '+35 Max HP • 14% Damage Reduction • Wall-Slam Combo (E + Q)',
+    ultText: 'Become Tectonic Colossus (6.5s): 36% Stone Shield, +20% DR, +18% Atk, +20% Spd, +25% Atk Spd, quake footsteps & 145px tremor slams.',
     defaultSkills: { q: 'lance', e: 'barrier' },
-    bonus: { maxHp: 60, dmgReduce: 0.22 }
+    bonus: { maxHp: 35, dmgReduce: 0.14 }
   },
   wood: {
     id: 'wood',
@@ -552,10 +552,10 @@ EC.CLASSES = {
     ultName: 'Briar Treant',
     ultIcon: '🌳',
     summary: 'Elusive nature zoner. Long-range lashes (+35% vs rooted), huge speed-surge sprint, Entangling Roots, and Sanctuary Canopy DR zone.',
-    passiveText: '+40% Resource Yields • +12% Speed • +22% Dmg vs Rooted & Heal on 3rd Hit',
-    ultText: 'Become Briar Treant (6.5s): +35% Speed, +25% Reach, 4% HP/s Regen & leaves trailing snare-roots as you move.',
+    passiveText: '+38 Max HP • 13% DR • +16% Spd • +50% Dmg vs Rooted & +12 Heal on 3rd Hit',
+    ultText: 'Become Briar Treant (6.5s): +35% Speed, +32% Atk Spd, +25% Reach, strong regen & trailing snare-roots.',
     defaultSkills: { q: 'lance', e: 'barrier' },
-    bonus: { resourceMult: 0.40, pickupRadius: 0.40, speedMult: 0.12, atkSpeed: 0.08, comboHeal: 4, killHeal: 3 }
+    bonus: { maxHp: 38, dmgReduce: 0.13, resourceMult: 0.40, pickupRadius: 0.40, speedMult: 0.16, atkSpeed: 0.22, comboHeal: 12, killHeal: 6 }
   },
   iron: {
     id: 'iron',
@@ -569,10 +569,10 @@ EC.CLASSES = {
     ultName: 'Siege Automaton',
     ultIcon: '⚙️',
     summary: 'Armored trap & turret specialist. Temp Ironclad Plating (replaces Dash), Steel Spikes field, and Auto-Turret crossfire.',
-    passiveText: '-20% Build Costs • +20% Extractor Output • Shove Enemies Into Spikes',
-    ultText: 'Become Siege Automaton (6.5s): 40% Iron Shield, +25% DR, Overclocked Turrets, twin flechettes & spike steps.',
+    passiveText: '+25 Max HP • 8% DR • -20% Build Costs • Shove Enemies Into Spikes',
+    ultText: 'Become Siege Automaton (6.5s): 40% Iron Shield, +24% DR, Overclocked Turrets, twin flechettes & spike steps.',
     defaultSkills: { q: 'lance', e: 'turret' },
-    bonus: { critChance: 0.10, buildCostMult: 0.80, passiveOutputMult: 1.20, unlockTurretEarly: true }
+    bonus: { maxHp: 25, dmgReduce: 0.08, critChance: 0.11, buildCostMult: 0.80, passiveOutputMult: 1.20, unlockTurretEarly: true }
   }
 };
 
@@ -581,51 +581,51 @@ EC.CLASS_ORDER = ['fire', 'water', 'earth', 'wood', 'iron'];
 // Bespoke Elemental Skill Kits (Q, Shift/Dash, E, and R Beast Transform)
 EC.ELEMENT_KIT = {
   fire: {
-    ballName: 'Cinder Wave', ballShort: 'Wave', ballIcon: '🌊', ballColor: '#ff6b35', ballCore: '#fff3b0', ballCd: 3.4,
-    ballDesc: 'Unleashes a huge expanding Fire Wave leaving a burning ground trail and inflicting 4s Scorch burn DoT.',
+    ballName: 'Cinder Wave', ballShort: 'Wave', ballIcon: '🌊', ballColor: '#ff6b35', ballCore: '#fff3b0', ballCd: 3.65,
+    ballDesc: 'Unleashes a huge expanding Fire Wave leaving a burning ground trail, melting turrets & inflicting Scorch.',
     dashName: 'Blaze Leap', dashShort: 'Leap', dashIcon: '☄️', dashColor: '#ff6b35', dashCd: 1.80,
     dashDesc: 'Long-distance fire dash that leaves scorching fire trails behind you.',
-    shieldName: 'Inferno Rush', shieldShort: 'Rush', shieldIcon: '🔥', shieldColor: '#ff9f1c', shieldCd: 4.8,
+    shieldName: 'Inferno Rush', shieldShort: 'Rush', shieldIcon: '🔥', shieldColor: '#ff9f1c', shieldCd: 5.15,
     shieldDesc: 'Dash through foes with i-frames! Hitting Scorched foes triggers a 135px AoE blast, 15% Flame Shield & 40% CD refund.',
     parryLabel: '🔥 BLAZE COUNTER!',
     beastName: 'LIVING INFERNO', beastIcon: '🔥', beastColor: '#ff6b35', beastAccent: '#ffd166', beastDur: 6.0
   },
   water: {
-    ballName: 'Tidal Riposte', ballShort: 'Riposte', ballIcon: '💧', ballColor: '#48cae4', ballCore: '#e0fbfc', ballCd: 2.8,
-    ballDesc: 'Low-CD Dodge & Counter stance (0.5s). Negates incoming hits to fire a massive piercing counter-wave & halve CD!',
-    dashName: 'Ripple Step', dashShort: 'Step', dashIcon: '💨', dashColor: '#48cae4', dashCd: 0.75,
+    ballName: 'Tidal Riposte', ballShort: 'Riposte', ballIcon: '💧', ballColor: '#48cae4', ballCore: '#e0fbfc', ballCd: 3.4,
+    ballDesc: 'Low-CD Dodge & Counter stance (0.5s). Negates incoming hits to fire a wide piercing counter-wave & halve CD!',
+    dashName: 'Ripple Step', dashShort: 'Step', dashIcon: '💨', dashColor: '#48cae4', dashCd: 0.82,
     dashDesc: 'Ultra-low cooldown, short-distance fluid dash for rapid repositioning.',
-    shieldName: 'Mist Veil', shieldShort: 'Mist', shieldIcon: '🌫️', shieldColor: '#90e0ef', shieldCd: 6.0,
-    shieldDesc: 'Turn transparent and phased for 2.7s while gaining +50% Move Speed and dodging through danger.',
+    shieldName: 'Mist Veil', shieldShort: 'Mist', shieldIcon: '🌫️', shieldColor: '#90e0ef', shieldCd: 7.4,
+    shieldDesc: 'Turn transparent & untouchable for 2.0s with +50% Move Speed (attacking breaks stealth early).',
     parryLabel: '💧 TIDAL RIPOSTE!',
     beastName: 'LIVING TIDE', beastIcon: '🌊', beastColor: '#48cae4', beastAccent: '#caf0f8', beastDur: 6.0
   },
   earth: {
-    ballName: 'Erupting Peak', ballShort: 'Peak', ballIcon: '⛰️', ballColor: '#c77dff', ballCore: '#f3d9fa', ballCd: 4.4,
+    ballName: 'Erupting Peak', ballShort: 'Peak', ballIcon: '⛰️', ballColor: '#c77dff', ballCore: '#f3d9fa', ballCd: 4.5,
     ballDesc: 'Summons a jagged rock mountain that blasts & knocks opponents away. Knocking foes into your Wall triggers WALL SLAM!',
-    dashName: 'Stone Brace', dashShort: 'Block', dashIcon: '🛡️', dashColor: '#c77dff', dashCd: 1.45,
-    dashDesc: 'Replaces Dash with Block! Brace to negate 90-100% damage & knockback. First 0.35s triggers Perfect Guard!',
+    dashName: 'Stone Brace', dashShort: 'Block', dashIcon: '🛡️', dashColor: '#c77dff', dashCd: 2.5,
+    dashDesc: 'Replaces Dash with Block! Brace (0.65s) to negate 85-100% damage & knockback. First 0.35s triggers Perfect Guard!',
     shieldName: 'Stone Rampart', shieldShort: 'Wall', shieldIcon: '🧱', shieldColor: '#9d4edd', shieldCd: 6.2,
     shieldDesc: 'Raises a solid stone wall for 6s that physically blocks enemies and destroys enemy projectiles.',
     parryLabel: '🪨 PERFECT GUARD!',
     beastName: 'TECTONIC COLOSSUS', beastIcon: '⛰️', beastColor: '#c77dff', beastAccent: '#e0aaff', beastDur: 6.5
   },
   wood: {
-    ballName: 'Entangling Roots', ballShort: 'Roots', ballIcon: '🌿', ballColor: '#52b788', ballCore: '#d8f3dc', ballCd: 6.4,
-    ballDesc: 'Sprouts a root zone (2.6s) that traps enemies in place and deals thorn ticks (+22% LMB dmg vs rooted).',
-    dashName: 'Sylvan Sprint', dashShort: 'Sprint', dashIcon: '🍃', dashColor: '#52b788', dashCd: 2.7,
-    dashDesc: 'Replaces Dash with a +65% Move Speed surge for 1.35s (with a brief Perfect Dodge window on startup).',
-    shieldName: 'Sanctuary Canopy', shieldShort: 'Canopy', shieldIcon: '🌳', shieldColor: '#74c69d', shieldCd: 7.4,
-    shieldDesc: 'Blooms a protective nature zone (5.2s) granting 28% Damage Reduction and gentle healing while inside.',
+    ballName: 'Entangling Roots', ballShort: 'Roots', ballIcon: '🌿', ballColor: '#52b788', ballCore: '#d8f3dc', ballCd: 4.0,
+    ballDesc: 'Erupts thorns (1.75x burst) & traps enemies in a 3.1s root zone (+50% LMB dmg vs rooted).',
+    dashName: 'Sylvan Sprint', dashShort: 'Sprint', dashIcon: '🍃', dashColor: '#52b788', dashCd: 2.1,
+    dashDesc: 'Replaces Dash with a +65% Move Speed surge for 1.55s (with a brief Perfect Dodge window on startup).',
+    shieldName: 'Sanctuary Canopy', shieldShort: 'Canopy', shieldIcon: '🌳', shieldColor: '#74c69d', shieldCd: 5.8,
+    shieldDesc: 'Blooms a protective nature zone (5.6s) granting 40% Damage Reduction and steady healing while inside.',
     parryLabel: '🌿 SYLVAN DODGE!',
     beastName: 'BRIAR TREANT', beastIcon: '🌳', beastColor: '#52b788', beastAccent: '#b7e4c7', beastDur: 6.5
   },
   iron: {
-    ballName: 'Steel Spikes', ballShort: 'Spikes', ballIcon: '✴️', ballColor: '#adb5bd', ballCore: '#ffffff', ballCd: 4.2,
+    ballName: 'Steel Spikes', ballShort: 'Spikes', ballIcon: '✴️', ballColor: '#adb5bd', ballCore: '#ffffff', ballCd: 3.5,
     ballDesc: 'Builds a persistent iron spike field (9s, up to 2 active) that pierces & slows enemies walking or shoved onto them.',
-    dashName: 'Ironclad Plating', dashShort: 'Armor', dashIcon: '⚙️', dashColor: '#ced4da', dashCd: 4.2,
-    dashDesc: 'Replaces Dash with temporary Armor (2.0s: 24% Shield + 20% DR). First 0.35s triggers Perfect Deflect shockwave!',
-    shieldName: 'Auto-Turret', shieldShort: 'Turret', shieldIcon: '🎯', shieldColor: '#06d6a0', shieldCd: 8.2,
+    dashName: 'Ironclad Plating', dashShort: 'Armor', dashIcon: '⚙️', dashColor: '#ced4da', dashCd: 3.05,
+    dashDesc: 'Replaces Dash with temporary Armor (2.15s: 29% Shield, 23% DR & thorns). First 0.35s triggers Perfect Deflect!',
+    shieldName: 'Auto-Turret', shieldShort: 'Turret', shieldIcon: '🎯', shieldColor: '#06d6a0', shieldCd: 6.7,
     shieldDesc: 'Deploy a tactical laser turret for 13s that locks onto enemies and fires steady bolts.',
     parryLabel: '⚙️ IRON DEFLECT!',
     beastName: 'SIEGE AUTOMATON', beastIcon: '⚙️', beastColor: '#e9ecef', beastAccent: '#4cc9f0', beastDur: 6.5

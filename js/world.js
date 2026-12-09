@@ -478,14 +478,15 @@ EC.World = (function () {
     });
   }
 
-  // Endless Survival Arena (42x32 tiles — open horde-kiting colosseum with 4 cover pillars)
-  function createSurvivalWorld() {
+  // Endless Survival Arena (42x32 tiles — selectable stage biomes & layouts!)
+  function createSurvivalWorld(stageId = 'wastes') {
     const W = 42;
     const H = 32;
     const T = EC.TILE_SIZE;
     const tiles = new Uint8Array(W * H);
     const variants = new Uint8Array(W * H);
-    const rng = mulberry32(55219);
+    const seedMap = { meadow: 11203, ruins: 22409, quarry: 33617, wastes: 55219, bastion: 77813 };
+    const rng = mulberry32(seedMap[stageId] || 55219);
 
     const setTile = (tx, ty, id) => {
       if (tx < 0 || ty < 0 || tx >= W || ty >= H) return;
@@ -496,30 +497,75 @@ EC.World = (function () {
       return tiles[ty * W + tx];
     };
 
+    const wallMap = {
+      meadow: EC.TILES.WALL_CLIFF,
+      ruins: EC.TILES.WALL_STONE,
+      quarry: EC.TILES.WALL_CLIFF,
+      wastes: EC.TILES.WALL_BASTION,
+      bastion: EC.TILES.WALL_BASTION
+    };
+    const wallTile = wallMap[stageId] || EC.TILES.WALL_BASTION;
+
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         variants[y * W + x] = Math.floor(rng() * 12);
         if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) {
-          setTile(x, y, EC.TILES.WALL_BASTION);
+          setTile(x, y, wallTile);
         } else {
           const dCenter = dist(x, y, W / 2, H / 2);
-          if (dCenter < 6.2) setTile(x, y, EC.TILES.ARENA_FLOOR);
-          else if (Math.abs(x - W / 2) <= 1.2 || Math.abs(y - H / 2) <= 1.2) setTile(x, y, EC.TILES.PATH);
-          else setTile(x, y, rng() < 0.045 ? EC.TILES.LAVA_CRACK : EC.TILES.CINDER_FLOOR);
+          if (dCenter < 6.2) {
+            setTile(x, y, EC.TILES.ARENA_FLOOR);
+          } else if (Math.abs(x - W / 2) <= 1.2 || Math.abs(y - H / 2) <= 1.2) {
+            setTile(x, y, EC.TILES.PATH);
+          } else if (stageId === 'meadow') {
+            setTile(x, y, rng() < 0.08 ? EC.TILES.FLOWERS : EC.TILES.GRASS);
+          } else if (stageId === 'ruins') {
+            setTile(x, y, EC.TILES.RUINS_FLOOR);
+          } else if (stageId === 'quarry') {
+            setTile(x, y, EC.TILES.QUARRY_FLOOR);
+          } else if (stageId === 'bastion') {
+            setTile(x, y, EC.TILES.BASTION_FLOOR);
+          } else {
+            setTile(x, y, rng() < 0.045 ? EC.TILES.LAVA_CRACK : EC.TILES.CINDER_FLOOR);
+          }
         }
       }
     }
 
-    const pillars = [
-      [11, 9], [12, 9], [11, 10],
-      [29, 9], [30, 9], [30, 10],
-      [11, 21], [11, 22], [12, 22],
-      [30, 21], [29, 22], [30, 22]
-    ];
-    for (const [px, py] of pillars) setTile(px, py, EC.TILES.WALL_BASTION);
+    // Distinct cover layouts per Survival stage
+    if (stageId === 'ruins') {
+      // Twin flooded pools + inner pillars
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          setTile(12 + dx, 15 + dy, EC.TILES.WATER);
+          setTile(29 + dx, 15 + dy, EC.TILES.WATER);
+        }
+      }
+      [[15, 9], [26, 9], [15, 22], [26, 22]].forEach(([px, py]) => setTile(px, py, EC.TILES.WALL_STONE));
+    } else if (stageId === 'bastion') {
+      // Twin fortress flank walls
+      for (let x = 11; x <= 15; x++) { setTile(x, 10, wallTile); setTile(x, 21, wallTile); }
+      for (let x = 26; x <= 30; x++) { setTile(x, 10, wallTile); setTile(x, 21, wallTile); }
+    } else if (stageId === 'meadow') {
+      // Open glade with light corner cover
+      [[10, 9], [31, 9], [10, 22], [31, 22]].forEach(([px, py]) => setTile(px, py, EC.TILES.WALL_STONE));
+    } else {
+      const pillars = [
+        [11, 9], [12, 9], [11, 10],
+        [29, 9], [30, 9], [30, 10],
+        [11, 21], [11, 22], [12, 22],
+        [30, 21], [29, 22], [30, 22]
+      ];
+      for (const [px, py] of pillars) setTile(px, py, wallTile);
+    }
+
+    const stageMeta = (EC.SECTORS && EC.SECTORS.find(s => s.id === stageId)) || {
+      id: 'wastes', name: 'Cinder Wastes', subtitle: 'Horde Colosseum', color: '#e63946', tier: 3
+    };
 
     return buildStaticChunks({
       mode: 'survival',
+      stageId,
       width: W,
       height: H,
       tiles,
@@ -545,7 +591,7 @@ EC.World = (function () {
         return EC.SOLID_TILES.has(getTile(tx, ty));
       },
       getSectorAt() {
-        return { id: 'survival', name: 'Endless Survival', subtitle: 'Horde Colosseum', color: '#e63946', tier: 3 };
+        return { id: stageId, name: `${stageMeta.name} Survival`, subtitle: stageMeta.subtitle, color: stageMeta.color, tier: stageMeta.tier };
       }
     });
   }

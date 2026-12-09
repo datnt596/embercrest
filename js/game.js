@@ -154,14 +154,14 @@ EC.Game = (function () {
     EC.QuickClash.start(game, forcedModeId);
   }
 
-  function startSurvival() {
+  function startSurvival(opts) {
     EC.Audio.unlock();
     EC.UI.hideTitle();
     EC.UI.hideSummary();
     EC.UI.closeModal();
     EC.UI.flashTransition();
     game.paused = false;
-    EC.Survival.start(game);
+    EC.Survival.start(game, opts);
   }
 
   function startDuel(championId) {
@@ -572,8 +572,66 @@ EC.Game = (function () {
   function damageEnemy(e, rawAmount, opts = {}) {
     if (e.dead) return;
     if (game.mode === 'duel' && game.duel && game.duel.roundState !== 'fight') return;
+
+    // Elemental Duelist AI defensive skills!
+    if (e.isElementalDuelist) {
+      if (e.counterStanceTimer > 0) {
+        e.counterStanceTimer = 0;
+        const ang = Math.atan2(game.player.y - e.y, game.player.x - e.x);
+        EC.Entities.moveWithCollision(e, -Math.cos(ang) * 34, -Math.sin(ang) * 34, game.world);
+        EC.Audio.play('parry');
+        game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 12, maxRadius: 88, color: '#48cae4', life: 0.3, maxLife: 0.3 });
+        addFloatText(e.x, e.y - 34, '💧 RIPOSTE!', '#90e0ef', 15);
+        game.projectiles.push({
+          team: 'enemy', kind: 'hydro_counter',
+          x: e.x + Math.cos(ang) * 18, y: e.y + Math.sin(ang) * 18,
+          vx: Math.cos(ang) * 560, vy: Math.sin(ang) * 560, angle: ang,
+          radius: 34, damage: Math.round(e.damage * 1.45), color: '#48cae4', life: 0.65
+        });
+        return;
+      }
+      if (e.transparentTimer > 0) {
+        spawnParticles(e.x, e.y, '#caf0f8', 5);
+        addFloatText(e.x, e.y - 24, 'PHASED!', '#90e0ef', 12);
+        return;
+      }
+      if (e.blockTimer > 0) {
+        const blkDmg = Math.max(1, Math.round(rawAmount * 0.20));
+        e.hp -= blkDmg;
+        e.hitFlash = 0.08;
+        EC.Audio.play('hit');
+        spawnParticles(e.x, e.y, '#c77dff', 6);
+        addFloatText(e.x, e.y - 24, `BLOCKED -${blkDmg}`, '#e0aaff', 12);
+        if (e.hp <= 0) { e.hp = 0; e.dead = true; onEnemyKilled(e); }
+        return;
+      }
+    }
+
     const vulnMult = e.vulnTimer > 0 ? 1.3 : 1.0;
-    const dmg = Math.max(1, Math.round(rawAmount * vulnMult));
+    let enemyDR = 0;
+    if (e.inSanctuary) enemyDR += 0.28;
+    if (e.armorBuffTimer > 0) enemyDR += 0.23;
+    if (e.isElementalDuelist && e.transformTimer > 0) {
+      if (e.classId === 'earth') enemyDR += 0.20;
+      else if (e.classId === 'iron') enemyDR += 0.24;
+    }
+    // Organic Wu Xing: Scorch softens armor/DR (-25%)!
+    if (e.scorchTimer > 0) enemyDR *= 0.75;
+    let dmg = Math.max(1, Math.round(rawAmount * vulnMult * (1 - Math.min(0.65, enemyDR))));
+    const isFireAtt = game.player && game.player.classId === 'fire';
+    if (e.shield > 0) {
+      // Organic Wu Xing: Fire melts Shields (+65% shield damage)!
+      const shieldHit = isFireAtt ? Math.round(dmg * 1.65) : dmg;
+      const abs = Math.min(e.shield, shieldHit);
+      e.shield -= abs;
+      dmg = isFireAtt ? Math.max(0, Math.round((shieldHit - abs) / 1.65)) : Math.max(0, dmg - abs);
+      spawnParticles(e.x, e.y, isFireAtt ? '#ff6b35' : '#ffd166', 6);
+      if (dmg <= 0) {
+        EC.Audio.play('hit');
+        addFloatText(e.x, e.y - 22, isFireAtt ? '🔥 MELTING SHIELD!' : 'SHIELDED', isFireAtt ? '#ff9f1c' : '#ffd166', 12);
+        return;
+      }
+    }
     e.hp -= dmg;
     e.hitFlash = 0.13;
     if (opts.knockX || opts.knockY) {
@@ -953,6 +1011,8 @@ EC.Game = (function () {
     if (p.armorPerfectWindow > 0) p.armorPerfectWindow -= dt;
     if (p.fireTrailTimer > 0) p.fireTrailTimer -= dt;
     if (p.fireTrailDropCd > 0) p.fireTrailDropCd -= dt;
+    if (p.rootTimer > 0) p.rootTimer -= dt;
+    if (p.rootImmuneTimer > 0) p.rootImmuneTimer -= dt;
 
     // Water Q (Tidal Riposte) stance expiry -> fallback splash shot so Q is never wasted!
     if (p.counterStanceTimer > 0) {
@@ -978,11 +1038,11 @@ EC.Game = (function () {
         spawnParticles(p.x + (Math.random() - 0.5) * 26, p.y + (Math.random() - 0.5) * 26, ekit.beastColor, 1);
       }
       if (cid === 'wood') {
-        // Briar Treant continuous HP regen (+4% Max HP/s)
+        // Briar Treant continuous HP regen
         p.beastRegenTick -= dt;
         if (p.beastRegenTick <= 0) {
           p.beastRegenTick = 0.5;
-          const healAmt = Math.max(2, Math.round(p.maxHp * 0.02));
+          const healAmt = Math.max(4, Math.round(p.maxHp * 0.04));
           if (p.hp < p.maxHp) {
             p.hp = Math.min(p.maxHp, p.hp + healAmt);
             addFloatText(p.x, p.y - 28, `+${healAmt}`, '#52b788', 11);
@@ -1026,7 +1086,7 @@ EC.Game = (function () {
             p.rushHitIds.add(e.id);
             const ang = Math.atan2(p.dashVy, p.dashVx);
             const scorched = (e.scorchTimer || 0) > 0;
-            const rushDmg = Math.round(p.stats.attack * 2.15 * p.stats.skillDmg * (transformed ? 1.25 : 1.0));
+            const rushDmg = Math.round(p.stats.attack * 1.74 * p.stats.skillDmg * (transformed ? 1.25 : 1.0));
             damageEnemy(e, rushDmg, {
               crit: scorched,
               knockX: Math.cos(ang) * 240,
@@ -1043,7 +1103,7 @@ EC.Game = (function () {
               spawnParticles(e.x, e.y, '#ff6b35', 22);
               game.addShake(8);
               // Wide AoE detonation hits ALL nearby enemies!
-              const boomDmg = Math.round(p.stats.attack * 1.30 * p.stats.skillDmg);
+              const boomDmg = Math.round(p.stats.attack * 1.05 * p.stats.skillDmg);
               for (const other of game.enemies) {
                 if (other.dead) continue;
                 if (Math.hypot(other.x - e.x, other.y - e.y) <= blastRad + other.radius) {
@@ -1084,7 +1144,7 @@ EC.Game = (function () {
         else if (cid === 'wood') spdMult *= 1.35;
         else if (cid === 'iron') spdMult *= 1.18;
       }
-      const spd = p.stats.speed * spdMult;
+      const spd = (p.rootTimer > 0 && p.transparentTimer <= 0) ? 0 : (p.stats.speed * spdMult);
       EC.Entities.moveWithCollision(p, mv.x * spd * dt, mv.y * spd * dt, game.world);
       if (moving) {
         p.walkPhase += dt * (10 * Math.min(1.5, spdMult));
@@ -1461,9 +1521,9 @@ EC.Game = (function () {
         if (pr.trailCd <= 0) {
           pr.trailCd = 0.11;
           game.hazards.push({
-            team: 'player', kind: 'phoenix_ember', x: pr.x, y: pr.y,
+            team: pr.team || 'player', kind: 'phoenix_ember', x: pr.x, y: pr.y,
             radius: Math.round(pr.radius * 0.55), life: 1.5, maxLife: 1.5, tickCd: 0.08,
-            damage: Math.round(p.stats.attack * 0.40)
+            damage: Math.round((pr.team === 'enemy' ? pr.damage * 0.35 : p.stats.attack * 0.40))
           });
         }
       }
@@ -1478,6 +1538,53 @@ EC.Game = (function () {
       }
 
       if (pr.team === 'player') {
+        // Organic Wu Xing: Fire Cinder Wave melts enemy turrets it sweeps through (+80% turret dmg)!
+        if (pr.kind === 'fire_wave') {
+          for (const t of game.turrets) {
+            if (t.team !== 'enemy' || t.life <= 0) continue;
+            if (pr.hitIds && pr.hitIds.has('t_' + t.x + '_' + t.y)) continue;
+            if (Math.hypot(t.x - pr.x, t.y - pr.y) <= pr.radius + 18) {
+              if (pr.hitIds) pr.hitIds.add('t_' + t.x + '_' + t.y);
+              t.hp -= Math.round(pr.damage * 1.8);
+              t.hitFlash = 0.14;
+              spawnParticles(t.x, t.y, '#ff6b35', 10);
+              if (t.hp <= 0) {
+                t.life = 0;
+                addFloatText(t.x, t.y - 16, '🔥 TURRET MELTED!', '#ff9f1c', 13);
+              }
+            }
+          }
+        }
+        // Organic Wu Xing: Water projectiles douse enemy fire trails & Tidal Riposte snuffs Fire Waves!
+        if (pr.kind === 'aqua_bolt' || pr.kind === 'hydro_counter') {
+          for (const h of game.hazards) {
+            if (h.team === 'enemy' && h.kind === 'phoenix_ember' && Math.hypot(h.x - pr.x, h.y - pr.y) <= h.radius + pr.radius) {
+              h.life = 0;
+              spawnParticles(h.x, h.y, '#caf0f8', 6);
+            }
+          }
+          if (pr.kind === 'hydro_counter') {
+            for (const other of game.projectiles) {
+              if (other.team === 'enemy' && other.kind === 'fire_wave' && Math.hypot(other.x - pr.x, other.y - pr.y) <= other.radius + pr.radius) {
+                other.life = 0;
+                spawnParticles(other.x, other.y, '#e0fbfc', 10);
+                addFloatText(other.x, other.y - 18, '💧 DOUSED!', '#90e0ef', 12);
+              }
+            }
+          }
+        }
+        // Player projectiles blocked by enemy Earth walls & mountains!
+        let hitEnemyWall = false;
+        for (const h of game.hazards) {
+          if (h.team !== 'enemy') continue;
+          if (h.kind === 'earth_wall' && EC.Entities.pointHitsWall(pr.x, pr.y, pr.radius, h)) { hitEnemyWall = true; break; }
+          if (h.kind === 'mountain' && Math.hypot(pr.x - h.x, pr.y - h.y) <= (h.solidRadius || 28) + pr.radius) { hitEnemyWall = true; break; }
+        }
+        if (hitEnemyWall && pr.kind !== 'fire_wave') {
+          spawnParticles(pr.x, pr.y, '#c77dff', 6);
+          game.projectiles.splice(i, 1);
+          continue;
+        }
         let remove = false;
         for (const e of game.enemies) {
           if (e.dead) continue;
@@ -1606,9 +1713,10 @@ EC.Game = (function () {
         }
         if (remove) game.projectiles.splice(i, 1);
       } else {
-        // Enemy projectile vs Earth's Stone Rampart wall or Erupting Peak mountain!
+        // Enemy projectile vs player Earth's Stone Rampart wall or Erupting Peak mountain!
         let blockedByTerrain = false;
         for (const h of game.hazards) {
+          if (h.team === 'enemy') continue;
           if (h.kind === 'earth_wall' && EC.Entities.pointHitsWall(pr.x, pr.y, pr.radius, h)) {
             blockedByTerrain = true; break;
           }
@@ -1689,6 +1797,7 @@ EC.Game = (function () {
 
   function updateHazards(dt) {
     if (game.player) game.player.inSanctuary = false;
+    for (const e of game.enemies) if (e.isElementalDuelist) e.inSanctuary = false;
     for (let i = game.hazards.length - 1; i >= 0; i--) {
       const h = game.hazards[i];
       h.life -= dt;
@@ -1699,6 +1808,7 @@ EC.Game = (function () {
         game.hazards.splice(i, 1);
         continue;
       }
+      const isEnemyHazard = h.team === 'enemy';
       if (h.kind === 'snare') {
         h.tickCd -= dt;
         const doTick = h.tickCd <= 0;
@@ -1720,61 +1830,103 @@ EC.Game = (function () {
         h.tickCd -= dt;
         const doTick = h.tickCd <= 0;
         if (doTick) h.tickCd = 0.55;
-        for (const e of game.enemies) {
-          if (e.dead) continue;
-          if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius + e.radius * 0.5) {
-            if ((e.rootTimer || 0) <= 0 && (e.rootImmuneTimer || 0) <= 0) {
-              const rdur = e.isBoss ? 1.0 : 1.75;
-              e.rootTimer = rdur;
-              e.rootImmuneTimer = rdur + 2.4;
+        if (isEnemyHazard) {
+          const p = game.player;
+          if (p && Math.hypot(h.x - p.x, h.y - p.y) <= h.radius + p.radius * 0.5) {
+            if ((p.rootTimer || 0) <= 0 && (p.rootImmuneTimer || 0) <= 0 && p.transparentTimer <= 0 && p.dashTimer <= 0) {
+              p.rootTimer = 1.15;
+              p.rootImmuneTimer = 3.8;
+              addFloatText(p.x, p.y - 28, '🌿 ROOTED!', '#ff758f', 13);
             }
-            e.slowTimer = Math.max(e.slowTimer || 0, 0.5);
-            if (doTick) {
-              damageEnemy(e, h.damage, { label: null });
-              EC.Entities.addSurge(game.player, 2);
+            if (doTick) EC.Entities.damagePlayer(game, h.damage, h.x, h.y);
+          }
+        } else {
+          for (const e of game.enemies) {
+            if (e.dead) continue;
+            if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius + e.radius * 0.5) {
+              if ((e.rootTimer || 0) <= 0 && (e.rootImmuneTimer || 0) <= 0) {
+                const rdur = e.isBoss ? 1.0 : 1.75;
+                e.rootTimer = rdur;
+                e.rootImmuneTimer = rdur + 2.4;
+              }
+              e.slowTimer = Math.max(e.slowTimer || 0, 0.5);
+              if (doTick) {
+                damageEnemy(e, h.damage, { label: null });
+                EC.Entities.addSurge(game.player, 2);
+              }
             }
           }
         }
       } else if (h.kind === 'sanctuary') {
         h.tickCd -= dt;
         const doTick = h.tickCd <= 0;
-        if (doTick) h.tickCd = 0.80;
-        if (game.player && Math.hypot(game.player.x - h.x, game.player.y - h.y) <= h.radius) {
-          game.player.inSanctuary = true;
-          if (doTick && game.player.hp < game.player.maxHp) {
-            game.player.hp = Math.min(game.player.maxHp, game.player.hp + 4);
-            addFloatText(game.player.x, game.player.y - 26, '+4', '#74c69d', 11);
+        if (doTick) h.tickCd = 0.58;
+        if (isEnemyHazard) {
+          for (const e of game.enemies) {
+            if (e.dead || !e.isElementalDuelist) continue;
+            if (Math.hypot(e.x - h.x, e.y - h.y) <= h.radius) {
+              e.inSanctuary = true;
+              if (doTick && e.hp < e.maxHp) {
+                e.hp = Math.min(e.maxHp, e.hp + 10);
+                addFloatText(e.x, e.y - 26, '+10', '#74c69d', 11);
+              }
+            }
           }
-        }
-        for (const e of game.enemies) {
-          if (e.dead) continue;
-          if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius) {
-            e.slowTimer = Math.max(e.slowTimer || 0, 0.35);
+        } else {
+          if (game.player && Math.hypot(game.player.x - h.x, game.player.y - h.y) <= h.radius) {
+            game.player.inSanctuary = true;
+            if (doTick && game.player.hp < game.player.maxHp) {
+              game.player.hp = Math.min(game.player.maxHp, game.player.hp + 12);
+              addFloatText(game.player.x, game.player.y - 26, '+12', '#74c69d', 11);
+            }
+          }
+          for (const e of game.enemies) {
+            if (e.dead) continue;
+            if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius) {
+              e.slowTimer = Math.max(e.slowTimer || 0, 0.35);
+            }
           }
         }
       } else if (h.kind === 'spikes') {
-        for (const e of game.enemies) {
-          if (e.dead) continue;
-          if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius + e.radius * 0.5) {
-            e.slowTimer = Math.max(e.slowTimer || 0, 0.65);
-            // Non-stacking per-enemy spike tick cooldown (prevents multi-field overlap melting!)
-            if ((e.spikeTickCd || 0) <= 0) {
-              e.spikeTickCd = 0.55;
-              damageEnemy(e, h.damage, { label: 'SPIKE' });
-              spawnParticles(e.x, e.y, '#ced4da', 4);
-              EC.Entities.addSurge(game.player, 3);
+        if (isEnemyHazard) {
+          h.tickCd -= dt;
+          if (h.tickCd <= 0) {
+            h.tickCd = 0.58;
+            const p = game.player;
+            if (p && Math.hypot(h.x - p.x, h.y - p.y) <= h.radius + p.radius * 0.5) {
+              EC.Entities.damagePlayer(game, h.damage, h.x, h.y);
+            }
+          }
+        } else {
+          for (const e of game.enemies) {
+            if (e.dead) continue;
+            if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius + e.radius * 0.5) {
+              e.slowTimer = Math.max(e.slowTimer || 0, 0.65);
+              if ((e.spikeTickCd || 0) <= 0) {
+                e.spikeTickCd = 0.50;
+                damageEnemy(e, h.damage, { label: 'SPIKE' });
+                spawnParticles(e.x, e.y, '#ced4da', 4);
+                EC.Entities.addSurge(game.player, 4);
+              }
             }
           }
         }
       } else if (h.kind === 'phoenix_ember') {
         h.tickCd -= dt;
         const doTick = h.tickCd <= 0;
-        if (doTick) h.tickCd = 0.38;
-        for (const e of game.enemies) {
-          if (e.dead) continue;
-          if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius + e.radius * 0.5) {
-            e.scorchTimer = Math.max(e.scorchTimer || 0, 2.5);
-            if (doTick) damageEnemy(e, h.damage);
+        if (doTick) h.tickCd = 0.42;
+        if (isEnemyHazard) {
+          const p = game.player;
+          if (doTick && p && Math.hypot(h.x - p.x, h.y - p.y) <= h.radius + p.radius * 0.5) {
+            EC.Entities.damagePlayer(game, h.damage, h.x, h.y);
+          }
+        } else {
+          for (const e of game.enemies) {
+            if (e.dead) continue;
+            if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius + e.radius * 0.5) {
+              e.scorchTimer = Math.max(e.scorchTimer || 0, 2.5);
+              if (doTick) damageEnemy(e, h.damage);
+            }
           }
         }
       } else if (h.kind === 'bramble') {
@@ -2595,6 +2747,17 @@ EC.Game = (function () {
       ctx.beginPath(); ctx.arc(p.x, p.y, 19, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
     }
+    // Rooted vine bindings on player (from Wood AI duel!)
+    if (p.rootTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#52b788';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 13, p.y + 4); ctx.lineTo(p.x + 13, p.y + 12);
+      ctx.moveTo(p.x + 13, p.y + 4); ctx.lineTo(p.x - 13, p.y + 12);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Shield ring (Iron Armor / Tortoise Stone Shield / White Tiger)
     if (p.shield > 0) {
@@ -2614,28 +2777,67 @@ EC.Game = (function () {
     ctx.fillStyle = 'rgba(0,0,0,0.34)';
     ctx.beginPath(); ctx.ellipse(e.x, e.y + e.radius - 2, e.radius, e.radius * 0.45, 0, 0, Math.PI * 2); ctx.fill();
 
-    // Pick sprite
+    // Pick sprite (including Elemental Warden Duelists & their 22x22 Pure Elemental R Forms!)
     let key = 'scout_0';
-    if (e.kind === 'scout') key = `scout_${Math.floor(e.walkPhase) % 2}`;
+    let flashKey = `${e.kind}_flash`;
+    const duelistTransformed = e.isElementalDuelist && e.transformTimer > 0;
+    if (e.isElementalDuelist) {
+      const ecid = e.classId || 'fire';
+      const fr = Math.floor(duelistTransformed ? game.time * 7 : e.walkPhase) % 2;
+      key = duelistTransformed ? `beast_${ecid}_${fr}` : `player_${ecid}_${fr}`;
+      flashKey = duelistTransformed ? `beast_${ecid}_flash` : `player_${ecid}_flash`;
+    } else if (e.kind === 'scout') key = `scout_${Math.floor(e.walkPhase) % 2}`;
     else if (e.kind === 'striker') key = 'striker_0';
     else if (e.kind === 'brute') key = 'brute_0';
     else if (e.kind === 'rival') key = 'rival_0';
-    else if (e.kind === 'champion') key = `champ_${e.championId}`;
+    else if (e.kind === 'champion') {
+      key = `champ_${e.championId}`;
+      flashKey = `champ_${e.championId}_flash`;
+    }
 
-    const flashKey = e.kind === 'champion' ? `champ_${e.championId}_flash` : `${e.kind}_flash`;
     const sp = e.hitFlash > 0 ? (EC.Sprites.get(flashKey) || EC.Sprites.get(key)) : EC.Sprites.get(key);
 
-    if (e.isBoss && e.phase2) {
+    if (e.isBoss && (e.phase2 || duelistTransformed)) {
       ctx.strokeStyle = e.color;
       ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 8 + Math.sin(game.time * 12) * 2, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + (duelistTransformed ? 14 : 8) + Math.sin(game.time * 12) * 2, 0, Math.PI * 2); ctx.stroke();
     }
 
     ctx.save();
+    if (e.transparentTimer > 0) ctx.globalAlpha = 0.34;
     ctx.translate(Math.round(e.x), Math.round(e.y));
     ctx.scale(e.facing, 1);
-    ctx.drawImage(sp, -sp.width / 2, -sp.height / 2 - 4);
+    ctx.drawImage(sp, -sp.width / 2, -sp.height / 2 - (duelistTransformed ? 6 : 4));
     ctx.restore();
+
+    // Elemental Duelist active defense rings (Riposte / Block / Armor / Shield)
+    if (e.isElementalDuelist) {
+      if (e.counterStanceTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#90e0ef'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(e.x, e.y, 24, game.time * 12, game.time * 12 + Math.PI * 1.4); ctx.stroke();
+        ctx.restore();
+      }
+      if (e.blockTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#c77dff'; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(e.x, e.y, 24, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+      if (e.armorBuffTimer > 0) {
+        for (let k = 0; k < 4; k++) {
+          const a = game.time * 4 + (Math.PI / 2) * k;
+          ctx.fillStyle = '#4cc9f0';
+          ctx.fillRect(e.x + Math.cos(a) * 24 - 4, e.y + Math.sin(a) * 24 - 4, 8, 8);
+        }
+      }
+      if (e.shield > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(e.x, e.y, duelistTransformed ? 31 : 23, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     // Rooted vine bindings (Wood Q) & Scorch fire mark (Fire Q)
     if (e.rootTimer > 0) {

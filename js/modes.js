@@ -7,6 +7,27 @@ window.EC = window.EC || {};
 EC.Survival = (function () {
   const BOSS_ROTATION = ['vex', 'lyra', 'bram', 'kael', 'malrik'];
   const MAX_WAVE_ENEMIES = 256;
+  const STAGES = [
+    { id: 'wastes', name: 'Cinder Colosseum', icon: '🔥', color: '#f77f00', desc: 'Classic scorched arena with 4 corner pillars.' },
+    { id: 'meadow', name: 'Sunlit Glade', icon: '🌿', color: '#52b788', desc: 'Wide open meadow ideal for kiting & AoE.' },
+    { id: 'ruins', name: 'Flooded Court', icon: '💧', color: '#48cae4', desc: 'Twin water pools & stone cover pillars.' },
+    { id: 'quarry', name: 'Crystal Ridge', icon: '🪨', color: '#c77dff', desc: 'Shattered quarry with heavy cliff cover.' },
+    { id: 'bastion', name: 'Iron Bastion', icon: '🏰', color: '#e63946', desc: 'Tight fortress lanes with twin flank walls.' }
+  ];
+
+  function wavePreview(waveNum) {
+    const w = Math.max(1, Math.min(50, Math.floor(waveNum || 1)));
+    const isBoss = w % 5 === 0;
+    const tier = Math.min(8, 1 + Math.floor((w - 1) / 2));
+    if (isBoss) {
+      const bossId = BOSS_ROTATION[(Math.floor(w / 5) - 1) % BOSS_ROTATION.length];
+      const ch = EC.CHAMPIONS[bossId];
+      const adds = Math.min(MAX_WAVE_ENEMIES - 1, Math.round(4 * Math.pow(1.32, w - 4)));
+      return { wave: w, isBoss: true, tier, bossName: ch ? ch.name : 'Champion', count: 1 + adds };
+    }
+    const count = Math.min(MAX_WAVE_ENEMIES, Math.round(4 * Math.pow(1.38, w - 1)));
+    return { wave: w, isBoss: false, tier, bossName: null, count };
+  }
 
   function randomArenaPos(world) {
     const T = EC.TILE_SIZE;
@@ -36,8 +57,11 @@ EC.Survival = (function () {
     return { x: sx, y: sy };
   }
 
-  function start(game) {
-    const world = EC.World.createSurvivalWorld();
+  function start(game, opts = {}) {
+    const startWave = Math.max(1, Math.min(50, Math.floor((opts && opts.startWave) || 1)));
+    const stageId = (opts && opts.stageId && STAGES.some(s => s.id === opts.stageId)) ? opts.stageId : 'wastes';
+    const stageInfo = STAGES.find(s => s.id === stageId) || STAGES[0];
+    const world = EC.World.createSurvivalWorld(stageId);
     game.world = world;
     game.mode = 'survival';
     game.quickClash = null;
@@ -62,13 +86,16 @@ EC.Survival = (function () {
     game.camY = cy;
 
     game.survival = {
-      wave: 0,
+      startWave,
+      stageId,
+      stageName: stageInfo.name,
+      wave: startWave - 1,
       waveTotal: 0,
       kills: 0,
       perfectDodges: 0,
       damageDealt: 0,
       elapsed: 0,
-      intermission: 1.4,
+      intermission: 1.0,
       waveClearPending: false,
       bossWave: false,
       finished: false,
@@ -78,7 +105,7 @@ EC.Survival = (function () {
 
     EC.Audio.setIntensity('action');
     EC.Audio.play('beacon');
-    game.showBanner('🔥 ENDLESS SURVIVAL', 'Survive infinite waves! Boss Champion every 5 waves.', '#e63946');
+    game.showBanner(`🔥 SURVIVAL • ${stageInfo.name.toUpperCase()}`, `Starting at Stage ${startWave}! Boss Champion every 5 waves.`, stageInfo.color);
   }
 
   function spawnWave(game, waveNum) {
@@ -192,7 +219,7 @@ EC.Survival = (function () {
 
     const alive = game.enemies.filter(e => !e.dead);
     if (alive.length === 0) {
-      if (sv.wave > 0 && !sv.waveClearPending) {
+      if (sv.wave >= sv.startWave && !sv.waveClearPending) {
         sv.waveClearPending = true;
         sv.intermission = 2.0;
         const heal = Math.round(game.player.maxHp * 0.25);
@@ -237,7 +264,7 @@ EC.Survival = (function () {
     save.stats.bestSurvivalWave = Math.max(prevBestWave, sv.wave);
     save.stats.bestSurvivalKills = Math.max(save.stats.bestSurvivalKills || 0, sv.kills);
 
-    const wavesCleared = Math.max(0, sv.wave - 1);
+    const wavesCleared = Math.max(0, sv.wave - sv.startWave);
     const reward = {
       wood: Math.round(24 + wavesCleared * 16 + sv.kills * 2),
       iron: Math.round(20 + wavesCleared * 14 + sv.kills * 2),
@@ -256,6 +283,9 @@ EC.Survival = (function () {
 
     EC.UI.showSurvivalSummary(game, {
       wave: sv.wave,
+      startWave: sv.startWave,
+      stageId: sv.stageId,
+      stageName: sv.stageName,
       bestWave: save.stats.bestSurvivalWave,
       isNewRecord,
       durationSec: Math.round(sv.elapsed),
@@ -267,6 +297,8 @@ EC.Survival = (function () {
   }
 
   return {
+    STAGES,
+    wavePreview,
     start,
     update,
     onEnemyKilled,
@@ -282,10 +314,27 @@ EC.Duel = (function () {
 
   function start(game, championId) {
     let pickId = championId;
-    if (!pickId || pickId === 'random' || !EC.CHAMPIONS[pickId]) {
-      pickId = CHAMPION_IDS[Math.floor(Math.random() * CHAMPION_IDS.length)];
+    let ch = null;
+    if (pickId && String(pickId).startsWith('elem_')) {
+      const ecid = String(pickId).slice(5);
+      if (EC.CLASSES[ecid]) {
+        const cls = EC.getClassDef(ecid);
+        ch = {
+          id: pickId,
+          classId: ecid,
+          isElemental: true,
+          name: `${cls.icon} ${cls.name}`,
+          title: `${cls.element.toUpperCase()} WARDEN • ${cls.role}`,
+          color: cls.color
+        };
+      }
     }
-    const ch = EC.CHAMPIONS[pickId];
+    if (!ch) {
+      if (!pickId || pickId === 'random' || !EC.CHAMPIONS[pickId]) {
+        pickId = CHAMPION_IDS[Math.floor(Math.random() * CHAMPION_IDS.length)];
+      }
+      ch = EC.CHAMPIONS[pickId];
+    }
 
     const world = EC.World.createDuelWorld();
     game.world = world;
@@ -339,9 +388,17 @@ EC.Duel = (function () {
     game.player.facing = 1;
     game.player.aimAngle = 0;
 
-    const sec = EC.SECTORS.find(s => s.championId === ch.id);
-    const tier = sec ? sec.tier : 3;
-    const boss = EC.AI.createEnemy('champion', cx + 210, cy, tier, { championId: ch.id });
+    let boss;
+    if (ch.isElemental) {
+      boss = EC.AI.createEnemy('elemental_duelist', cx + 210, cy, 3, {
+        classId: ch.classId,
+        playerLevel: (game.save && game.save.level) || 1
+      });
+    } else {
+      const sec = EC.SECTORS.find(s => s.championId === ch.id);
+      const tier = sec ? sec.tier : 3;
+      boss = EC.AI.createEnemy('champion', cx + 210, cy, tier, { championId: ch.id });
+    }
     boss.facing = -1;
     boss.stunTimer = 1.4;
     game.enemies.push(boss);

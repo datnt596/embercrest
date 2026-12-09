@@ -86,7 +86,7 @@ EC.UI = (function () {
     el.btnPlayFrontier.onclick = withClassCheck(() => game.startFrontier());
     el.btnTitleQuickClash.onclick = withClassCheck(() => game.startQuickClash());
     if (el.btnTitleSurvival) {
-      el.btnTitleSurvival.onclick = withClassCheck(() => game.startSurvival());
+      el.btnTitleSurvival.onclick = withClassCheck(() => showSurvivalPicker(game));
     }
     if (el.btnTitleDuel) {
       el.btnTitleDuel.onclick = withClassCheck(() => showDuelPicker(game));
@@ -303,11 +303,13 @@ EC.UI = (function () {
       const m = Math.floor(secs / 60);
       const ss = String(secs % 60).padStart(2, '0');
       el.qcBarWrap.classList.remove('hidden');
-      el.qcModeTitle.textContent = sv.bossWave ? `💀 SURVIVAL BOSS WAVE ${sv.wave}` : `🔥 SURVIVAL WAVE ${Math.max(1, sv.wave)}`;
+      el.qcModeTitle.textContent = sv.bossWave
+        ? `💀 BOSS WAVE ${sv.wave} • ${(sv.stageName || 'SURVIVAL').toUpperCase()}`
+        : `🔥 WAVE ${Math.max(sv.startWave || 1, sv.wave)} • ${(sv.stageName || 'SURVIVAL').toUpperCase()}`;
       el.qcTimer.textContent = `${m}:${ss}`;
       const best = Math.max(s.stats.bestSurvivalWave || 0, sv.wave);
-      el.qcScoreText.textContent = sv.wave === 0
-        ? `PREPARING WAVE 1... • BEST: W${best}`
+      el.qcScoreText.textContent = sv.wave < (sv.startWave || 1)
+        ? `PREPARING STAGE ${sv.startWave || 1}... • BEST: W${best}`
         : `FOES LEFT: ${alive} • KILLS: ${sv.kills} • BEST: W${best}`;
       const pct = sv.waveTotal > 0 ? Math.max(0, Math.min(100, ((sv.waveTotal - alive) / sv.waveTotal) * 100)) : 0;
       el.qcBarPlayer.style.width = `${pct}%`;
@@ -1427,44 +1429,174 @@ EC.UI = (function () {
       </div>
     `;
     $('btnPickQuickClash').onclick = () => { EC.Audio.play('ui'); game.startQuickClash(); };
-    $('btnPickSurvival').onclick = () => { EC.Audio.play('ui'); game.startSurvival(); };
+    $('btnPickSurvival').onclick = () => { EC.Audio.play('ui'); showSurvivalPicker(game); };
     $('btnPickDuel').onclick = () => { EC.Audio.play('ui'); showDuelPicker(game); };
     $('btnCloseModePicker').onclick = () => { EC.Audio.play('ui'); hideSummary(); };
   }
 
-  // --- 1V1 DUEL OPPONENT PICKER ---
+  // --- ENDLESS SURVIVAL STAGE & WAVE PICKER ---
+  function showSurvivalPicker(game, initOpts = {}) {
+    el.summaryOverlay.classList.remove('hidden');
+    let pickedWave = Math.max(1, Math.min(50, Math.floor(initOpts.startWave || 1)));
+    let pickedStage = initOpts.stageId || 'wastes';
+    const presets = [1, 3, 5, 7, 10, 12, 15, 20];
+
+    function renderSurvivalPicker() {
+      const pv = EC.Survival.wavePreview(pickedWave);
+      const stg = EC.Survival.STAGES.find(x => x.id === pickedStage) || EC.Survival.STAGES[0];
+      const waveNote = pv.isBoss
+        ? `💀 BOSS STAGE ${pv.wave}: ${pv.bossName} + ${pv.count - 1} minions (Tier ${pv.tier})`
+        : `🔥 STAGE ${pv.wave}: ${pv.count} Hostiles incoming (Tier ${pv.tier})`;
+
+      el.summaryContent.innerHTML = `
+        <div class="summary-badge win">🔥 SURVIVAL — SELECT STAGE</div>
+        <div class="summary-mode">PICK YOUR STARTING STAGE / WAVE &amp; ARENA • BEST: WAVE ${game.save.stats.bestSurvivalWave || 0}</div>
+
+        <div class="section-heading" style="margin-top:8px">STARTING WAVE / STAGE</div>
+        <div class="class-mini-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:10px">
+          ${presets.map(w => `
+            <button type="button" class="class-mini-btn ${w === pickedWave ? 'selected' : ''}" data-sv-wave="${w}" style="--cls-col:${w % 5 === 0 ? '#e63946' : '#ff9f1c'}">
+              <span class="cm-ico">${w % 5 === 0 ? '💀' : '🔥'}</span>
+              <span class="cm-name">Stage ${w}</span>
+              <span class="cm-role">${w % 5 === 0 ? 'BOSS' : `${EC.Survival.wavePreview(w).count} foes`}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div class="profile-create-row" style="justify-content:center;margin-bottom:10px">
+          <span style="font-size:12px;opacity:.85">Custom Stage (1–50):</span>
+          <input type="number" id="inpSvWave" class="profile-input" min="1" max="50" value="${pickedWave}" style="max-width:90px;text-align:center" />
+        </div>
+        <div class="class-mini-desc" style="margin-bottom:12px;color:${pv.isBoss ? '#ff758f' : '#ffd166'}">${waveNote}</div>
+
+        <div class="section-heading" style="margin-top:0">ARENA BIOME</div>
+        <div class="class-mini-grid" style="margin-bottom:10px">
+          ${EC.Survival.STAGES.map(st => `
+            <button type="button" class="class-mini-btn ${st.id === pickedStage ? 'selected' : ''}" data-sv-stage="${st.id}" style="--cls-col:${st.color}">
+              <span class="cm-ico">${st.icon}</span>
+              <span class="cm-name">${st.name.split(' ')[0]}</span>
+              <span class="cm-role">${st.name.split(' ').slice(1).join(' ')}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div class="class-mini-desc" style="margin-bottom:14px">${stg.icon} <b>${stg.name}:</b> ${stg.desc}</div>
+
+        <div class="summary-actions">
+          <button class="btn-survival" id="btnStartSelectedSurvival">🔥 START STAGE ${pickedWave}</button>
+          <button class="btn-secondary" id="btnCloseSurvivalPicker">BACK</button>
+        </div>
+      `;
+
+      el.summaryContent.querySelectorAll('[data-sv-wave]').forEach(btn => {
+        btn.onclick = () => {
+          pickedWave = Number(btn.dataset.svWave) || 1;
+          EC.Audio.play('ui');
+          renderSurvivalPicker();
+        };
+      });
+      el.summaryContent.querySelectorAll('[data-sv-stage]').forEach(btn => {
+        btn.onclick = () => {
+          pickedStage = btn.dataset.svStage;
+          EC.Audio.play('ui');
+          renderSurvivalPicker();
+        };
+      });
+      const inp = $('inpSvWave');
+      if (inp) {
+        inp.onchange = () => {
+          pickedWave = Math.max(1, Math.min(50, Math.floor(Number(inp.value) || 1)));
+          renderSurvivalPicker();
+        };
+      }
+      $('btnStartSelectedSurvival').onclick = () => {
+        const curVal = inp ? Math.max(1, Math.min(50, Math.floor(Number(inp.value) || pickedWave))) : pickedWave;
+        EC.Audio.play('beacon');
+        game.startSurvival({ startWave: curVal, stageId: pickedStage });
+      };
+      $('btnCloseSurvivalPicker').onclick = () => {
+        EC.Audio.play('ui');
+        hideSummary();
+      };
+    }
+
+    renderSurvivalPicker();
+  }
+
+  // --- 1V1 DUEL OPPONENT PICKER (ELEMENT VS ELEMENT + RIVAL CHAMPIONS) ---
   function showDuelPicker(game) {
     el.summaryOverlay.classList.remove('hidden');
-    const s = game.save;
-    const cardsHtml = EC.Duel.CHAMPION_IDS.map((id, idx) => {
-      const ch = EC.CHAMPIONS[id];
-      return `<button class="duel-opp-card" data-duel-champ="${id}">
-        <div class="duel-opp-head">
-          <span class="duel-opp-name" style="color:${ch.color}">${ch.name}</span>
-          <span class="duel-opp-tier">TIER ${idx + 1}</span>
+
+    function renderDuelPicker() {
+      const s = game.save;
+      const myCls = EC.getClassDef(s.classId);
+      const elemButtons = EC.CLASS_ORDER.map(cid => {
+        const c = EC.CLASSES[cid];
+        return `<button type="button" class="class-mini-btn ${cid === s.classId ? 'selected' : ''}" data-duel-my-elem="${cid}" style="--cls-col:${c.color}">
+          <span class="cm-ico">${c.icon}</span>
+          <span class="cm-name">${c.element}</span>
+          <span class="cm-role">${cid === s.classId ? 'YOU' : c.role.split(' ')[0]}</span>
+        </button>`;
+      }).join('');
+
+      const oppElemButtons = EC.CLASS_ORDER.map(cid => {
+        const c = EC.CLASSES[cid];
+        return `<button type="button" class="class-mini-btn" data-duel-champ="elem_${cid}" style="--cls-col:${c.color}">
+          <span class="cm-ico">${c.icon}</span>
+          <span class="cm-name">VS ${c.element}</span>
+          <span class="cm-role">${c.ultIcon} ${c.ultName.split(' ').pop()}</span>
+        </button>`;
+      }).join('');
+
+      const cardsHtml = EC.Duel.CHAMPION_IDS.map((id, idx) => {
+        const ch = EC.CHAMPIONS[id];
+        return `<button class="duel-opp-card" data-duel-champ="${id}">
+          <div class="duel-opp-head">
+            <span class="duel-opp-name" style="color:${ch.color}">${ch.name}</span>
+            <span class="duel-opp-tier">TIER ${idx + 1}</span>
+          </div>
+          <div class="duel-opp-meta">${ch.title} • ${ch.hp} HP</div>
+        </button>`;
+      }).join('');
+
+      el.summaryContent.innerHTML = `
+        <div class="summary-badge win">⚔️ 1V1 DUEL — ELEMENT MATCHUPS</div>
+        <div class="summary-mode">BEST OF 3 • WINS: ${s.stats.duelsWon || 0} • STREAK: ${s.stats.duelWinStreak || 0}</div>
+
+        <div class="section-heading" style="margin-top:6px">1. YOUR ELEMENT (${myCls.icon} ${myCls.element.toUpperCase()})</div>
+        <div class="class-mini-grid" style="margin-bottom:10px">${elemButtons}</div>
+
+        <div class="section-heading" style="margin-top:0">2. FIGHT AN ELEMENTAL WARDEN (CLICK TO START)</div>
+        <div class="class-mini-grid" style="margin-bottom:12px">${oppElemButtons}</div>
+
+        <div class="section-heading" style="margin-top:0">OR DUEL A RIVAL CHAMPION</div>
+        <div class="duel-roster-grid">${cardsHtml}</div>
+        <div class="summary-actions">
+          <button class="btn-duel" id="btnDuelRandomElem">🎲 RANDOM ELEMENTAL 1V1</button>
+          <button class="btn-secondary" id="btnCloseDuelPicker">BACK</button>
         </div>
-        <div class="duel-opp-meta">${ch.title} • ${ch.hp} HP</div>
-      </button>`;
-    }).join('');
+      `;
 
-    el.summaryContent.innerHTML = `
-      <div class="summary-badge win">⚔️ 1V1 DUEL — BEST OF 3</div>
-      <div class="summary-mode">SELECT YOUR OPPONENT • WINS: ${s.stats.duelsWon || 0} • STREAK: ${s.stats.duelWinStreak || 0}</div>
-      <div class="duel-roster-grid">${cardsHtml}</div>
-      <div class="summary-actions">
-        <button class="btn-duel" id="btnDuelRandom">🎲 RANDOM OPPONENT</button>
-        <button class="btn-secondary" id="btnCloseDuelPicker">BACK</button>
-      </div>
-    `;
-
-    el.summaryContent.querySelectorAll('[data-duel-champ]').forEach(btn => {
-      btn.onclick = () => {
-        EC.Audio.play('ui');
-        game.startDuel(btn.dataset.duelChamp);
+      el.summaryContent.querySelectorAll('[data-duel-my-elem]').forEach(btn => {
+        btn.onclick = () => {
+          EC.Audio.play('ui');
+          game.setActiveClass(btn.dataset.duelMyElem);
+          renderDuelPicker();
+        };
+      });
+      el.summaryContent.querySelectorAll('[data-duel-champ]').forEach(btn => {
+        btn.onclick = () => {
+          EC.Audio.play('beacon');
+          game.startDuel(btn.dataset.duelChamp);
+        };
+      });
+      $('btnDuelRandomElem').onclick = () => {
+        EC.Audio.play('beacon');
+        const pick = EC.CLASS_ORDER[Math.floor(Math.random() * EC.CLASS_ORDER.length)];
+        game.startDuel(`elem_${pick}`);
       };
-    });
-    $('btnDuelRandom').onclick = () => { EC.Audio.play('ui'); game.startDuel('random'); };
-    $('btnCloseDuelPicker').onclick = () => { EC.Audio.play('ui'); hideSummary(); };
+      $('btnCloseDuelPicker').onclick = () => { EC.Audio.play('ui'); hideSummary(); };
+    }
+
+    renderDuelPicker();
   }
 
   // --- ENDLESS SURVIVAL SUMMARY ---
@@ -1492,13 +1624,15 @@ EC.UI = (function () {
       ${passiveLine}
       <p class="summary-note">All loot &amp; XP banked to your Frontier profile.</p>
       <div class="summary-actions">
-        <button class="btn-survival" id="btnSurvivalAgain">🔥 PLAY SURVIVAL AGAIN</button>
+        <button class="btn-survival" id="btnSurvivalAgain">🔥 RETRY STAGE ${info.startWave || 1}</button>
+        <button class="btn-primary" id="btnSurvivalPickStage">🗺️ SELECT STAGE</button>
         <button class="btn-secondary" id="btnSurvivalCamp">RETURN TO HEARTH CAMP</button>
         <button class="btn-calm" id="btnSurvivalTitle">SAVE &amp; RETURN TO TITLE</button>
       </div>
     `;
 
-    $('btnSurvivalAgain').onclick = () => { EC.Audio.play('ui'); game.startSurvival(); };
+    $('btnSurvivalAgain').onclick = () => { EC.Audio.play('ui'); game.startSurvival({ startWave: info.startWave || 1, stageId: info.stageId || 'wastes' }); };
+    $('btnSurvivalPickStage').onclick = () => { EC.Audio.play('ui'); showSurvivalPicker(game, { startWave: info.startWave || 1, stageId: info.stageId || 'wastes' }); };
     $('btnSurvivalCamp').onclick = () => { EC.Audio.play('ui'); game.returnToCamp(); };
     $('btnSurvivalTitle').onclick = () => { EC.Audio.play('ui'); game.returnToTitleAndSave(); };
   }
