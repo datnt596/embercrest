@@ -164,14 +164,14 @@ EC.Game = (function () {
     EC.Survival.start(game, opts);
   }
 
-  function startDuel(championId) {
+  function startDuel(championId, difficulty) {
     EC.Audio.unlock();
     EC.UI.hideTitle();
     EC.UI.hideSummary();
     EC.UI.closeModal();
     EC.UI.flashTransition();
     game.paused = false;
-    EC.Duel.start(game, championId);
+    EC.Duel.start(game, championId, difficulty);
   }
 
   function returnToCamp() {
@@ -249,6 +249,8 @@ EC.Game = (function () {
       p.counterStanceTimer = 0;
       p.blockTimer = 0;
       p.blockPerfectWindow = 0;
+      p.burrowTimer = 0;
+      p.burrowGraceTimer = 0;
       p.sprintTimer = 0;
       p.armorBuffTimer = 0;
       p.armorPerfectWindow = 0;
@@ -573,8 +575,21 @@ EC.Game = (function () {
     if (e.dead) return;
     if (game.mode === 'duel' && game.duel && game.duel.roundState !== 'fight') return;
 
-    // Elemental Duelist AI defensive skills!
+    // Elemental Duelist AI defensive skills & reactive defense!
     if (e.isElementalDuelist) {
+      if (e.invulnTimer > 0 || e.burrowTimer > 0) {
+        return;
+      }
+      if (!opts.noReact && e.counterStanceTimer <= 0 && e.transparentTimer <= 0 && EC.AI && EC.AI.tryDuelistReact) {
+        const tx = game.player ? game.player.x : e.x;
+        const ty = game.player ? game.player.y : e.y;
+        if (EC.AI.tryDuelistReact(game, e, tx, ty, false)) {
+          // If Water reacted with Riposte, fall through to trigger the counter-wave immediately!
+          if (e.counterStanceTimer <= 0 && (e.invulnTimer > 0 || e.burrowTimer > 0 || e.transparentTimer > 0)) {
+            return;
+          }
+        }
+      }
       if (e.counterStanceTimer > 0) {
         e.counterStanceTimer = 0;
         const ang = Math.atan2(game.player.y - e.y, game.player.x - e.x);
@@ -640,7 +655,17 @@ EC.Game = (function () {
       e.knockVy += (opts.knockY || 0) * resist;
     }
     if (opts.stun && opts.stun > 0) {
-      e.stunTimer = Math.max(e.stunTimer, opts.stun * (e.isBoss ? 0.4 : 1.0));
+      if ((e.isBoss || e.isElementalDuelist) && (e.stunImmuneTimer || 0) > 0) {
+        if (opts.stun >= 0.35) {
+          addFloatText(e.x, e.y - 34, 'STUN RESIST', '#adb5bd', 10);
+        }
+      } else {
+        const applied = opts.stun * (e.isBoss ? (e.isElementalDuelist ? 0.65 : 0.4) : 1.0);
+        e.stunTimer = Math.max(e.stunTimer, applied);
+        if (e.isBoss || e.isElementalDuelist) {
+          e.stunImmuneTimer = Math.max(e.stunImmuneTimer || 0, applied + (e.isElementalDuelist ? 1.8 : 1.4));
+        }
+      }
     }
 
     if (game.quickClash) game.quickClash.damageDealt += dmg;
@@ -1005,6 +1030,7 @@ EC.Game = (function () {
     if (p.transparentTimer > 0) p.transparentTimer -= dt;
     if (p.blockTimer > 0) p.blockTimer -= dt;
     if (p.blockPerfectWindow > 0) p.blockPerfectWindow -= dt;
+    if (p.burrowGraceTimer > 0) p.burrowGraceTimer -= dt;
     if (p.sprintTimer > 0) p.sprintTimer -= dt;
     if (p.sprintGraceTimer > 0) p.sprintGraceTimer -= dt;
     if (p.armorBuffTimer > 0) p.armorBuffTimer -= dt;
@@ -1062,7 +1088,28 @@ EC.Game = (function () {
     const mv = getMoveVector();
     const moving = Math.hypot(mv.x, mv.y) > 0.1;
 
-    if (p.dashTimer > 0) {
+    if (p.burrowTimer > 0) {
+      p.burrowTimer -= dt;
+      const bDirX = moving ? mv.x : p.burrowDirX;
+      const bDirY = moving ? mv.y : p.burrowDirY;
+      if (moving) { p.burrowDirX = mv.x; p.burrowDirY = mv.y; }
+      const bSpd = transformed ? 495 : 435;
+      EC.Entities.moveWithCollision(p, bDirX * bSpd * dt, bDirY * bSpd * dt, game.world);
+      if (Math.random() < dt * 42) {
+        spawnParticles(p.x + (Math.random() - 0.5) * 16, p.y + 6, Math.random() < 0.5 ? '#c77dff' : '#6c757d', 1);
+      }
+      if (p.burrowGraceTimer > 0 && !p.dodgeTriggeredThisDash) {
+        for (const pr of game.projectiles) {
+          if (pr.team === 'enemy' && Math.hypot(pr.x - p.x, pr.y - p.y) < 36) {
+            EC.Entities.triggerPerfectDodge(game, '🕳️ PERFECT BURROW!');
+            break;
+          }
+        }
+      }
+      if (p.burrowTimer <= 0) {
+        EC.Entities.triggerEarthBurrowErupt(game);
+      }
+    } else if (p.dashTimer > 0) {
       p.dashTimer -= dt;
       EC.Entities.moveWithCollision(p, p.dashVx * dt, p.dashVy * dt, game.world);
       p.afterimages.push({ x: p.x, y: p.y, facing: p.facing, life: 0.18 });
@@ -1110,11 +1157,8 @@ EC.Game = (function () {
                   damageEnemy(other, boomDmg, { crit: true, stun: 0.55, label: '💥 SCORCH BOOM!' });
                 }
               }
-              // Refund 40% of E CD + grant brief 15% Flame Shield!
+              // Refund 40% of E CD on Scorch Detonation (true glass cannon — no free shield!)
               p.cdE *= 0.60;
-              p.shield = Math.max(p.shield, Math.round(p.maxHp * 0.15));
-              p.shieldTimer = Math.max(p.shieldTimer, 2.2);
-              addFloatText(p.x, p.y - 28, '🔥 FLAME SHIELD!', '#ffd166', 12);
             }
           }
         }
@@ -1654,12 +1698,11 @@ EC.Game = (function () {
               if (pr.pierce <= 0) { remove = true; break; }
             } else if (pr.kind === 'aqua_bolt') {
               pr.hitIds.add(e.id);
-              if (pr.slows) e.slowTimer = Math.max(e.slowTimer, 2.1);
               damageEnemy(e, pr.damage, {
                 crit: pr.crit,
-                knockX: Math.cos(pr.angle) * (pr.slows ? 140 : 65),
-                knockY: Math.sin(pr.angle) * (pr.slows ? 140 : 65),
-                label: pr.slows ? 'TIDAL!' : null
+                knockX: Math.cos(pr.angle) * (pr.empowered ? 140 : 65),
+                knockY: Math.sin(pr.angle) * (pr.empowered ? 140 : 65),
+                label: pr.empowered ? 'TIDAL!' : null
               });
               // Water 3rd shot / Leviathan AoE Tidal Splash (85px) for smooth crowd clearing!
               if (pr.aoeSplash && !pr.splashed) {
@@ -1670,12 +1713,11 @@ EC.Game = (function () {
                 for (const other of game.enemies) {
                   if (other.dead || other.id === e.id) continue;
                   if (Math.hypot(other.x - e.x, other.y - e.y) <= sRad + other.radius) {
-                    other.slowTimer = Math.max(other.slowTimer || 0, 2.0);
                     damageEnemy(other, Math.round(pr.damage * 0.55), { label: 'SPLASH' });
                   }
                 }
               }
-              EC.Entities.addSurge(p, pr.slows ? 9 : 6);
+              EC.Entities.addSurge(p, pr.empowered ? 9 : 6);
               pr.pierce--;
               if (pr.pierce <= 0) { remove = true; break; }
             } else if (pr.kind === 'chakram') {
@@ -1823,7 +1865,7 @@ EC.Game = (function () {
               const pull = (e.isBoss ? 50 : 140) * dt;
               EC.Entities.moveWithCollision(e, (dx / d) * pull, (dy / d) * pull, game.world);
             }
-            if (doTick) damageEnemy(e, h.damage);
+            if (doTick) damageEnemy(e, h.damage, { noReact: true });
           }
         }
       } else if (h.kind === 'root_zone') {
@@ -1851,7 +1893,7 @@ EC.Game = (function () {
               }
               e.slowTimer = Math.max(e.slowTimer || 0, 0.5);
               if (doTick) {
-                damageEnemy(e, h.damage, { label: null });
+                damageEnemy(e, h.damage, { label: null, noReact: true });
                 EC.Entities.addSurge(game.player, 2);
               }
             }
@@ -1860,7 +1902,7 @@ EC.Game = (function () {
       } else if (h.kind === 'sanctuary') {
         h.tickCd -= dt;
         const doTick = h.tickCd <= 0;
-        if (doTick) h.tickCd = 0.58;
+        if (doTick) h.tickCd = 0.56;
         if (isEnemyHazard) {
           for (const e of game.enemies) {
             if (e.dead || !e.isElementalDuelist) continue;
@@ -1876,8 +1918,8 @@ EC.Game = (function () {
           if (game.player && Math.hypot(game.player.x - h.x, game.player.y - h.y) <= h.radius) {
             game.player.inSanctuary = true;
             if (doTick && game.player.hp < game.player.maxHp) {
-              game.player.hp = Math.min(game.player.maxHp, game.player.hp + 12);
-              addFloatText(game.player.x, game.player.y - 26, '+12', '#74c69d', 11);
+              game.player.hp = Math.min(game.player.maxHp, game.player.hp + 13);
+              addFloatText(game.player.x, game.player.y - 26, '+13', '#74c69d', 11);
             }
           }
           for (const e of game.enemies) {
@@ -1904,7 +1946,7 @@ EC.Game = (function () {
               e.slowTimer = Math.max(e.slowTimer || 0, 0.65);
               if ((e.spikeTickCd || 0) <= 0) {
                 e.spikeTickCd = 0.50;
-                damageEnemy(e, h.damage, { label: 'SPIKE' });
+                damageEnemy(e, h.damage, { label: 'SPIKE', noReact: true });
                 spawnParticles(e.x, e.y, '#ced4da', 4);
                 EC.Entities.addSurge(game.player, 4);
               }
@@ -1925,7 +1967,7 @@ EC.Game = (function () {
             if (e.dead) continue;
             if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius + e.radius * 0.5) {
               e.scorchTimer = Math.max(e.scorchTimer || 0, 2.5);
-              if (doTick) damageEnemy(e, h.damage);
+              if (doTick) damageEnemy(e, h.damage, { noReact: true });
             }
           }
         }
@@ -1942,7 +1984,7 @@ EC.Game = (function () {
           if (e.dead) continue;
           if (Math.hypot(h.x - e.x, h.y - e.y) <= h.radius) {
             e.slowTimer = Math.max(e.slowTimer, 0.5);
-            if (doTick) damageEnemy(e, h.damage);
+            if (doTick) damageEnemy(e, h.damage, { noReact: true });
           }
         }
       }
@@ -2639,6 +2681,26 @@ EC.Game = (function () {
       ctx.restore();
     }
 
+    // Earth Burrow underground dust-mound visual (replaces standing sprite while underground!)
+    if (p.burrowTimer > 0) {
+      ctx.save();
+      const wobble = Math.sin(game.time * 36) * 2.5;
+      // Cracked ground halo
+      ctx.fillStyle = 'rgba(157, 78, 221, 0.26)';
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + 4, 24 + wobble, 12, 0, 0, Math.PI * 2); ctx.fill();
+      // Rumbling rock/dirt mound
+      ctx.fillStyle = '#3d3448';
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + 3, 18, 10, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#5c4b6e';
+      ctx.beginPath(); ctx.ellipse(p.x + wobble * 0.4, p.y, 13, 7, 0, 0, Math.PI * 2); ctx.fill();
+      // Glowing amethyst ridge peaking through dirt
+      ctx.fillStyle = p.burrowGraceTimer > 0 ? '#ffffff' : '#c77dff';
+      ctx.fillRect(p.x - 5 + wobble * 0.3, p.y - 6, 4, 7);
+      ctx.fillRect(p.x + 2 - wobble * 0.3, p.y - 8, 4, 9);
+      ctx.restore();
+      return;
+    }
+
     // Ground shadow
     ctx.fillStyle = p.transparentTimer > 0 ? 'rgba(72,202,228,0.22)' : 'rgba(0,0,0,0.34)';
     ctx.beginPath();
@@ -2777,6 +2839,23 @@ EC.Game = (function () {
     ctx.fillStyle = 'rgba(0,0,0,0.34)';
     ctx.beginPath(); ctx.ellipse(e.x, e.y + e.radius - 2, e.radius, e.radius * 0.45, 0, 0, Math.PI * 2); ctx.fill();
 
+    // Earth AI Duelist underground burrow dust-mound visual!
+    if (e.isElementalDuelist && e.burrowTimer > 0) {
+      ctx.save();
+      const wobble = Math.sin(game.time * 36) * 2.5;
+      ctx.fillStyle = 'rgba(157, 78, 221, 0.28)';
+      ctx.beginPath(); ctx.ellipse(e.x, e.y + 4, 24 + wobble, 12, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3d3448';
+      ctx.beginPath(); ctx.ellipse(e.x, e.y + 3, 18, 10, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#5c4b6e';
+      ctx.beginPath(); ctx.ellipse(e.x + wobble * 0.4, e.y, 13, 7, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#c77dff';
+      ctx.fillRect(e.x - 5 + wobble * 0.3, e.y - 6, 4, 7);
+      ctx.fillRect(e.x + 2 - wobble * 0.3, e.y - 8, 4, 9);
+      ctx.restore();
+      return;
+    }
+
     // Pick sprite (including Elemental Warden Duelists & their 22x22 Pure Elemental R Forms!)
     let key = 'scout_0';
     let flashKey = `${e.kind}_flash`;
@@ -2809,6 +2888,41 @@ EC.Game = (function () {
     ctx.scale(e.facing, 1);
     ctx.drawImage(sp, -sp.width / 2, -sp.height / 2 - (duelistTransformed ? 6 : 4));
     ctx.restore();
+
+    // On-enemy "about to fire" glow & muzzle flash cue for normal ranged shooters!
+    if (e.chargeCueTimer > 0 && e.chargeCueMax > 0) {
+      const prog = 1 - Math.max(0, e.chargeCueTimer / e.chargeCueMax);
+      const col = e.chargeCueColor || '#c77dff';
+      const flashNow = prog > 0.65;
+      const fx = e.x + Math.cos(e.windupAngle || 0) * 14;
+      const fy = e.y + Math.sin(e.windupAngle || 0) * 14 - 4;
+      ctx.save();
+      // Subtle body glow ring on the shooter
+      ctx.strokeStyle = flashNow ? '#ffffff' : col;
+      ctx.lineWidth = flashNow ? 3 : 2;
+      ctx.globalAlpha = 0.55 + prog * 0.45;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y - 2, e.radius + 5 - prog * 3, 0, Math.PI * 2);
+      ctx.stroke();
+      // Charging orb + crisp 4-point muzzle flash right before firing
+      const orbR = 3.5 + prog * 5;
+      ctx.fillStyle = col;
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath(); ctx.arc(fx, fy, orbR + 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = flashNow ? '#ffffff' : col;
+      ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(fx, fy, orbR * 0.72, 0, Math.PI * 2); ctx.fill();
+      if (flashNow) {
+        const starLen = 8 + (prog - 0.65) * 16;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(fx - starLen, fy); ctx.lineTo(fx + starLen, fy);
+        ctx.moveTo(fx, fy - starLen); ctx.lineTo(fx, fy + starLen);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // Elemental Duelist active defense rings (Riposte / Block / Armor / Shield)
     if (e.isElementalDuelist) {

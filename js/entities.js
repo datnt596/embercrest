@@ -120,9 +120,13 @@ EC.Entities = (function () {
       transparentTimer: 0,
       counterStanceTimer: 0,
       counterStanceMax: 0.5,
-      // Earth Shift (Block replaces Dash)
+      // Earth Shift (Earth Burrow underground glide + erupt!)
       blockTimer: 0,
       blockPerfectWindow: 0,
+      burrowTimer: 0,
+      burrowGraceTimer: 0,
+      burrowDirX: 1,
+      burrowDirY: 0,
       // Wood Shift (Speed Surge replaces Dash) & E (Sanctuary DR)
       sprintTimer: 0,
       sprintGraceTimer: 0,
@@ -217,6 +221,11 @@ EC.Entities = (function () {
 
   function performPrimaryAttack(game) {
     const p = game.player;
+    if (p.burrowTimer > 0) {
+      // Clicking LMB while burrowed erupts immediately on demand!
+      triggerEarthBurrowErupt(game);
+      return true;
+    }
     if (p.atkCd > 0 || p.dashTimer > 0) return false;
 
     // Swinging cancels active Block stance so combat feels crisp
@@ -233,7 +242,7 @@ EC.Entities = (function () {
     const isStag = transformed && cid === 'wood';
     const isTiger = transformed && cid === 'iron';
 
-    const atkSpdBonus = isPhoenix ? 1.35 : (isLeviathan ? 1.30 : (isTortoise ? 1.25 : (isStag ? 1.32 : (transformed ? 1.15 : 1.0))));
+    const atkSpdBonus = isPhoenix ? 1.35 : (isLeviathan ? 1.30 : (isTortoise ? 1.25 : (isStag ? 1.34 : (transformed ? 1.15 : 1.0))));
     const speedMult = p.stats.atkSpeed * atkSpdBonus;
 
     p.comboStep = (p.comboResetTimer > 0) ? ((p.comboStep % 3) + 1) : 1;
@@ -274,7 +283,7 @@ EC.Entities = (function () {
           damage: Math.round(boltDmg * (isLeviathan && off !== 0 ? 0.66 : 1.0) * (crit ? 1.4 : 1.0)),
           crit,
           pierce: (isThird || isCounter || isLeviathan) ? 4 : 1,
-          slows: isThird || isCounter || isLeviathan,
+          empowered: isThird || isCounter || isLeviathan,
           aoeSplash: isThird || isCounter || isLeviathan,
           hitIds: new Set(),
           color: isCounter ? '#ffd166' : (isThird || isLeviathan ? '#90e0ef' : '#48cae4'),
@@ -324,7 +333,7 @@ EC.Entities = (function () {
       reach += 42;
       if (isStag) reach += 26;
       arcHalf += 0.16;
-      dmgMult *= 0.96;
+      dmgMult *= 0.98;
       slashCol = isCounter ? '#ffd166' : (isStag ? '#d8f3dc' : (isThird ? '#52b788' : '#95d5b2'));
     } else if (cid === 'iron') {
       // Nerfed LMB damage, strong knockback shove on 3rd hit to push foes onto Steel Spikes!
@@ -399,7 +408,7 @@ EC.Entities = (function () {
         hitAny = true;
         const isRootBonus = cid === 'wood' && (e.rootTimer || 0) > 0;
         const crit = isCounter || Math.random() < (p.stats.critChance + extraCrit);
-        let dmg = Math.round(baseDmg * (isRootBonus ? 1.50 : 1.0) * (crit ? 1.45 : 1.0));
+        let dmg = Math.round(baseDmg * (isRootBonus ? 1.60 : 1.0) * (crit ? 1.45 : 1.0));
         if (cid === 'earth') e.wallSlamReady = Math.max(e.wallSlamReady || 0, 0.45);
         if (cid === 'fire' && (isThird || isPhoenix)) {
           e.scorchTimer = Math.max(e.scorchTimer || 0, 4.0);
@@ -527,27 +536,72 @@ EC.Entities = (function () {
     }
   }
 
+  function triggerEarthBurrowErupt(game) {
+    const p = game.player;
+    p.burrowTimer = 0;
+    p.burrowGraceTimer = 0;
+    const transformed = p.transformTimer > 0 && p.transformType === 'earth';
+    const rad = transformed ? 150 : 115;
+    const dmg = Math.round(p.stats.attack * (transformed ? 0.85 : 0.55) * p.stats.skillDmg);
+
+    EC.Audio.play('slam');
+    game.addShake(transformed ? 7 : 5);
+    game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 14, maxRadius: rad, color: '#c77dff', life: 0.32, maxLife: 0.32 });
+    game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 8, maxRadius: rad * 0.65, color: '#e0aaff', life: 0.24, maxLife: 0.24 });
+    game.spawnParticles(p.x, p.y, '#c77dff', 16);
+    game.spawnParticles(p.x, p.y, '#adb5bd', 8);
+    game.addFloatText(p.x, p.y - 30, transformed ? '⛰️ COLOSSUS ERUPT!' : '🕳️ EARTH ERUPT!', '#e0aaff', 14);
+
+    let hitAny = false;
+    for (const e of game.enemies) {
+      if (e.dead) continue;
+      const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
+      if (d <= rad + e.radius) {
+        hitAny = true;
+        const ang = d > 1 ? Math.atan2(dy, dx) : p.aimAngle;
+        e.wallSlamReady = 0.65;
+        game.damageEnemy(e, dmg, {
+          crit: transformed,
+          knockX: Math.cos(ang) * (transformed ? 350 : 300),
+          knockY: Math.sin(ang) * (transformed ? 350 : 300),
+          stun: transformed ? 0.40 : 0.25,
+          label: 'ERUPT!'
+        });
+      }
+    }
+    if (hitAny) addSurge(p, 8);
+  }
+
   // ===========================================================================
   // DASH / SHIFT SLOT — Distinct per Element!
   // ===========================================================================
   function performDash(game, moveX, moveY) {
     const p = game.player;
-    if (p.dashCd > 0 || p.dashTimer > 0) return false;
+    if (p.dashCd > 0 || p.dashTimer > 0 || p.burrowTimer > 0) return false;
     const cid = p.classId || 'fire';
     const ekit = EC.getElementKit(cid);
     const transformed = p.transformTimer > 0 && p.transformType === cid;
     const cdMult = transformed ? 0.65 : 1.0;
 
-    // 🪨 EARTH: BLOCK REPLACES DASH!
+    // 🪨 EARTH: EARTH BURROW (dive underground, glide freely under swarms & shots, then erupt! Blocked if Rooted!)
     if (cid === 'earth') {
-      p.blockTimer = 0.65;
-      p.blockPerfectWindow = 0.35;
+      if (p.rootTimer > 0) {
+        game.addFloatText(p.x, p.y - 28, '🌿 ROOTED!', '#95d5b2', 12);
+        return false;
+      }
+      const ang = (moveX !== 0 || moveY !== 0) ? Math.atan2(moveY, moveX) : p.aimAngle;
+      p.burrowTimer = 0.36;
+      p.burrowGraceTimer = 0.24;
+      p.invulnTimer = Math.max(p.invulnTimer, 0.36);
       p.dodgeTriggeredThisDash = false;
+      p.burrowDirX = Math.cos(ang);
+      p.burrowDirY = Math.sin(ang);
       p.dashCd = p.stats.dashCd * cdMult;
-      EC.Audio.play('barrier');
-      game.spawnParticles(p.x, p.y, '#c77dff', 10);
-      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: 42, color: '#e0aaff', life: 0.26, maxLife: 0.26 });
-      game.addFloatText(p.x, p.y - 28, '🛡️ STONE BRACE!', '#e0aaff', 13);
+      EC.Audio.play('dash');
+      game.spawnParticles(p.x, p.y, '#c77dff', 12);
+      game.spawnParticles(p.x, p.y, '#adb5bd', 8);
+      game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: 46, color: '#c77dff', life: 0.26, maxLife: 0.26 });
+      game.addFloatText(p.x, p.y - 28, '🕳️ BURROW!', '#e0aaff', 13);
       return true;
     }
 
@@ -581,14 +635,14 @@ EC.Entities = (function () {
       return true;
     }
 
-    // 🔥 FIRE (Longer CD, Longer Distance) & 💧 WATER (Ultra-Low CD, Shorter Distance)
+    // 🔥 FIRE (Longer CD, Longer Distance) & 💧 WATER (Low CD, Snappy Extended Ripple Step)
     const angle = (moveX !== 0 || moveY !== 0) ? Math.atan2(moveY, moveX) : p.aimAngle;
     const isFire = cid === 'fire';
-    const dashSpeed = isFire ? 710 : 520;
-    const dashDur = isFire ? 0.24 : 0.13;
+    const dashSpeed = isFire ? 710 : 585;
+    const dashDur = isFire ? 0.24 : 0.17;
 
     p.dashTimer = dashDur;
-    p.invulnTimer = isFire ? 0.30 : 0.15;
+    p.invulnTimer = isFire ? 0.30 : 0.18;
     p.dodgeTriggeredThisDash = false;
     p.rushDashActive = false;
     p.dashVx = Math.cos(angle) * dashSpeed;
@@ -864,15 +918,15 @@ EC.Entities = (function () {
           kind: 'root_zone',
           x: rx, y: ry,
           radius: rad,
-          life: 3.1,
-          maxLife: 3.1,
+          life: 3.2,
+          maxLife: 3.2,
           tickCd: 0.45,
-          damage: Math.round(p.stats.attack * 0.62 * dmgScale)
+          damage: Math.round(p.stats.attack * 0.65 * dmgScale)
         });
         game.effects.push({ type: 'ring', x: rx, y: ry, radius: 14, maxRadius: rad, color: '#52b788', life: 0.34, maxLife: 0.34 });
         game.spawnParticles(rx, ry, '#52b788', 16);
         game.addFloatText(rx, ry - 26, '🌿 ROOT BURST!', '#95d5b2', 13);
-        const initDmg = Math.round(p.stats.attack * 1.75 * dmgScale);
+        const initDmg = Math.round(p.stats.attack * 1.95 * dmgScale);
         for (const e of game.enemies) {
           if (e.dead) continue;
           if (Math.hypot(e.x - rx, e.y - ry) <= rad + e.radius) {
@@ -1108,7 +1162,7 @@ EC.Entities = (function () {
           life: 5.6,
           maxLife: 5.6,
           tickCd: 0.3,
-          dr: 0.40
+          dr: 0.42
         });
         game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 14, maxRadius: rad, color: '#74c69d', life: 0.36, maxLife: 0.36 });
         game.spawnParticles(p.x, p.y, '#b7e4c7', 16);
@@ -1167,7 +1221,7 @@ EC.Entities = (function () {
 
     // 1. 🔥 FIRE — VERMILION PHOENIX
     if (cid === 'fire') {
-      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.18));
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.12));
       const rad = 180;
       game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 18, maxRadius: rad, color: '#ff6b35', life: 0.46, maxLife: 0.46 });
       game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: rad * 0.7, color: '#ffd166', life: 0.34, maxLife: 0.34 });
@@ -1233,7 +1287,7 @@ EC.Entities = (function () {
 
     // 4. 🌿 WOOD — BRIAR TREANT
     if (cid === 'wood') {
-      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.32));
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.34));
       const rad = 165;
       game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 14, maxRadius: rad, color: '#52b788', life: 0.46, maxLife: 0.46 });
       game.spawnParticles(p.x, p.y, '#95d5b2', 26);
@@ -1244,7 +1298,7 @@ EC.Entities = (function () {
           const rdur = e.isBoss ? 1.2 : 2.1;
           e.rootTimer = Math.max(e.rootTimer || 0, rdur);
           e.rootImmuneTimer = rdur + 2.4;
-          game.damageEnemy(e, Math.round(p.stats.attack * 2.80 * p.stats.skillDmg), { crit: true, label: 'BLOOM ROOT!' });
+          game.damageEnemy(e, Math.round(p.stats.attack * 2.85 * p.stats.skillDmg), { crit: true, label: 'BLOOM ROOT!' });
         }
       }
       return true;
@@ -1303,9 +1357,11 @@ EC.Entities = (function () {
       return false;
     }
 
-    // 3. Dash / Sprint Grace / Invulnerability & Perfect Dodge!
-    if (p.dashTimer > 0 || p.sprintGraceTimer > 0 || p.invulnTimer > 0) {
-      if ((p.dashTimer > 0 || p.sprintGraceTimer > 0) && !p.dodgeTriggeredThisDash) {
+    // 3. Earth Burrow / Dash / Sprint Grace / Invulnerability & Perfect Dodge!
+    if (p.burrowTimer > 0 || p.dashTimer > 0 || p.sprintGraceTimer > 0 || p.invulnTimer > 0) {
+      if (p.burrowGraceTimer > 0 && !p.dodgeTriggeredThisDash) {
+        triggerPerfectDodge(game, '🕳️ PERFECT BURROW!');
+      } else if ((p.dashTimer > 0 || p.sprintGraceTimer > 0) && !p.dodgeTriggeredThisDash) {
         triggerPerfectDodge(game);
       }
       return false;
@@ -1383,7 +1439,7 @@ EC.Entities = (function () {
 
     // Compute total Damage Reduction (base + Sanctuary Canopy + Iron Armor + Elemental Form!)
     let totalDR = p.stats.dmgReduce;
-    if (p.inSanctuary) totalDR += 0.40;
+    if (p.inSanctuary) totalDR += 0.42;
     if (p.armorBuffTimer > 0) totalDR += 0.23;
     if (transformed && cid === 'earth') totalDR += 0.20;
     if (transformed && cid === 'iron') totalDR += 0.24;
@@ -1441,6 +1497,7 @@ EC.Entities = (function () {
     moveWithCollision,
     performPrimaryAttack,
     performDash,
+    triggerEarthBurrowErupt,
     triggerPerfectDodge,
     triggerWaterRiposteCounter,
     fireWaterRiposteFallback,

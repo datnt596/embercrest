@@ -11,6 +11,7 @@ EC.UI = (function () {
   let confirmDeleteSlotId = null;
   let newProfileBadge = '🔥';
   let newProfileClass = 'fire';
+  let duelDifficulty = 'normal';
   let minimapCanvas = null;
   let minimapCtx = null;
   let minimapTick = 0;
@@ -320,8 +321,9 @@ EC.UI = (function () {
       const m = Math.floor(secs / 60);
       const ss = String(secs % 60).padStart(2, '0');
       const shortName = d.champion.name.split(' ')[0].toUpperCase();
+      const dCfg = (EC.Duel && EC.Duel.DIFFICULTIES && EC.Duel.DIFFICULTIES[d.difficulty]) || { label: 'NORMAL' };
       el.qcBarWrap.classList.remove('hidden');
-      el.qcModeTitle.textContent = `⚔️ 1V1 DUEL • ROUND ${d.round}/${d.maxRounds}`;
+      el.qcModeTitle.textContent = `⚔️ 1V1 DUEL [${dCfg.label}] • ROUND ${d.round}/${d.maxRounds}`;
       el.qcTimer.textContent = `${m}:${ss}`;
       el.qcScoreText.textContent = `YOU ${d.playerWins}  vs  ${shortName} ${d.rivalWins} (FIRST TO ${d.winsNeeded})`;
       el.qcBarPlayer.style.width = `${(d.playerWins / d.winsNeeded) * 100}%`;
@@ -1537,6 +1539,16 @@ EC.UI = (function () {
         </button>`;
       }).join('');
 
+      const diffButtons = (EC.Duel.DIFFICULTY_ORDER || ['easy', 'normal', 'hard']).map(did => {
+        const dc = EC.Duel.DIFFICULTIES[did];
+        return `<button type="button" class="class-mini-btn ${did === duelDifficulty ? 'selected' : ''}" data-duel-diff="${did}" style="--cls-col:${dc.color}">
+          <span class="cm-ico">${dc.icon}</span>
+          <span class="cm-name">${dc.label}</span>
+          <span class="cm-role">${Math.round(dc.reactChance * 100)}% react</span>
+        </button>`;
+      }).join('');
+      const curDiff = EC.Duel.DIFFICULTIES[duelDifficulty] || EC.Duel.DIFFICULTIES.normal;
+
       const oppElemButtons = EC.CLASS_ORDER.map(cid => {
         const c = EC.CLASSES[cid];
         return `<button type="button" class="class-mini-btn" data-duel-champ="elem_${cid}" style="--cls-col:${c.color}">
@@ -1562,15 +1574,18 @@ EC.UI = (function () {
         <div class="summary-mode">BEST OF 3 • WINS: ${s.stats.duelsWon || 0} • STREAK: ${s.stats.duelWinStreak || 0}</div>
 
         <div class="section-heading" style="margin-top:6px">1. YOUR ELEMENT (${myCls.icon} ${myCls.element.toUpperCase()})</div>
-        <div class="class-mini-grid" style="margin-bottom:10px">${elemButtons}</div>
+        <div class="class-mini-grid" style="margin-bottom:8px">${elemButtons}</div>
 
-        <div class="section-heading" style="margin-top:0">2. FIGHT AN ELEMENTAL WARDEN (CLICK TO START)</div>
+        <div class="section-heading" style="margin-top:0">2. AI DIFFICULTY (${curDiff.icon} ${curDiff.label} — ${curDiff.desc})</div>
+        <div class="class-mini-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:10px">${diffButtons}</div>
+
+        <div class="section-heading" style="margin-top:0">3. FIGHT AN ELEMENTAL WARDEN (CLICK TO START)</div>
         <div class="class-mini-grid" style="margin-bottom:12px">${oppElemButtons}</div>
 
         <div class="section-heading" style="margin-top:0">OR DUEL A RIVAL CHAMPION</div>
         <div class="duel-roster-grid">${cardsHtml}</div>
         <div class="summary-actions">
-          <button class="btn-duel" id="btnDuelRandomElem">🎲 RANDOM ELEMENTAL 1V1</button>
+          <button class="btn-duel" id="btnDuelRandomElem">🎲 RANDOM ELEMENTAL 1V1 (${curDiff.label})</button>
           <button class="btn-secondary" id="btnCloseDuelPicker">BACK</button>
         </div>
       `;
@@ -1582,16 +1597,23 @@ EC.UI = (function () {
           renderDuelPicker();
         };
       });
+      el.summaryContent.querySelectorAll('[data-duel-diff]').forEach(btn => {
+        btn.onclick = () => {
+          EC.Audio.play('ui');
+          duelDifficulty = btn.dataset.duelDiff;
+          renderDuelPicker();
+        };
+      });
       el.summaryContent.querySelectorAll('[data-duel-champ]').forEach(btn => {
         btn.onclick = () => {
           EC.Audio.play('beacon');
-          game.startDuel(btn.dataset.duelChamp);
+          game.startDuel(btn.dataset.duelChamp, duelDifficulty);
         };
       });
       $('btnDuelRandomElem').onclick = () => {
         EC.Audio.play('beacon');
         const pick = EC.CLASS_ORDER[Math.floor(Math.random() * EC.CLASS_ORDER.length)];
-        game.startDuel(`elem_${pick}`);
+        game.startDuel(`elem_${pick}`, duelDifficulty);
       };
       $('btnCloseDuelPicker').onclick = () => { EC.Audio.play('ui'); hideSummary(); };
     }
@@ -1644,9 +1666,12 @@ EC.UI = (function () {
       ? `<div class="summary-passive">🏗️ Camp Extractors &amp; Claimed Turf Bonus: +${info.passive.wood}🪵 +${info.passive.iron}⚙️ +${info.passive.shards}💎</div>`
       : '';
 
+    const diffKey = info.difficulty || duelDifficulty || 'normal';
+    const diffCfg = (EC.Duel && EC.Duel.DIFFICULTIES && EC.Duel.DIFFICULTIES[diffKey]) || { label: 'NORMAL' };
+
     el.summaryContent.innerHTML = `
       <div class="summary-badge ${info.won ? 'win' : 'draw'}">${info.won ? '1V1 VICTORY!' : 'DEFEATED'}</div>
-      <div class="summary-mode">VS ${info.champion.name.toUpperCase()} • SCORE ${info.playerWins} - ${info.rivalWins} • ${info.durationSec}S</div>
+      <div class="summary-mode">VS ${info.champion.name.toUpperCase()} [${diffCfg.label}] • SCORE ${info.playerWins} - ${info.rivalWins} • ${info.durationSec}S</div>
       <div class="summary-stats">
         <div><span>ROUNDS</span><b>${info.playerWins} - ${info.rivalWins}</b></div>
         <div><span>DODGES</span><b>${info.perfectDodges}</b></div>
@@ -1667,7 +1692,7 @@ EC.UI = (function () {
       </div>
     `;
 
-    $('btnDuelRematch').onclick = () => { EC.Audio.play('ui'); game.startDuel(info.champion.id); };
+    $('btnDuelRematch').onclick = () => { EC.Audio.play('ui'); game.startDuel(info.champion.id, diffKey); };
     $('btnDuelChangeOpp').onclick = () => { EC.Audio.play('ui'); showDuelPicker(game); };
     $('btnDuelCamp').onclick = () => { EC.Audio.play('ui'); game.returnToCamp(); };
   }

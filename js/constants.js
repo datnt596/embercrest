@@ -534,7 +534,7 @@ EC.CLASSES = {
     primaryName: 'Seismic Maul (Slow, Huge Dmg)',
     ultName: 'Tectonic Colossus',
     ultIcon: '⛰️',
-    summary: 'Unbreakable terrain master. Slow crushing blows, Stone Brace block (replaces Dash), Erupting Peak mountain, and Stone Rampart wall.',
+    summary: 'Unbreakable terrain master. Slow crushing blows, Earth Burrow (underground glide + stun erupt), Erupting Peak mountain, and Stone Rampart wall.',
     passiveText: '+35 Max HP • 14% Damage Reduction • Wall-Slam Combo (E + Q)',
     ultText: 'Become Tectonic Colossus (6.5s): 36% Stone Shield, +20% DR, +18% Atk, +20% Spd, +25% Atk Spd, quake footsteps & 145px tremor slams.',
     defaultSkills: { q: 'lance', e: 'barrier' },
@@ -552,10 +552,10 @@ EC.CLASSES = {
     ultName: 'Briar Treant',
     ultIcon: '🌳',
     summary: 'Elusive nature zoner. Long-range lashes (+35% vs rooted), huge speed-surge sprint, Entangling Roots, and Sanctuary Canopy DR zone.',
-    passiveText: '+38 Max HP • 13% DR • +16% Spd • +50% Dmg vs Rooted & +12 Heal on 3rd Hit',
-    ultText: 'Become Briar Treant (6.5s): +35% Speed, +32% Atk Spd, +25% Reach, strong regen & trailing snare-roots.',
+    passiveText: '+42 Max HP • 14% DR • +16% Spd • +60% Dmg vs Rooted & +12 Heal on 3rd Hit',
+    ultText: 'Become Briar Treant (6.5s): +35% Speed, +34% Atk Spd, +25% Reach, strong regen & trailing snare-roots.',
     defaultSkills: { q: 'lance', e: 'barrier' },
-    bonus: { maxHp: 38, dmgReduce: 0.13, resourceMult: 0.40, pickupRadius: 0.40, speedMult: 0.16, atkSpeed: 0.22, comboHeal: 12, killHeal: 6 }
+    bonus: { maxHp: 42, dmgReduce: 0.14, resourceMult: 0.40, pickupRadius: 0.40, speedMult: 0.16, atkSpeed: 0.22, comboHeal: 12, killHeal: 6 }
   },
   iron: {
     id: 'iron',
@@ -586,7 +586,7 @@ EC.ELEMENT_KIT = {
     dashName: 'Blaze Leap', dashShort: 'Leap', dashIcon: '☄️', dashColor: '#ff6b35', dashCd: 1.80,
     dashDesc: 'Long-distance fire dash that leaves scorching fire trails behind you.',
     shieldName: 'Inferno Rush', shieldShort: 'Rush', shieldIcon: '🔥', shieldColor: '#ff9f1c', shieldCd: 5.15,
-    shieldDesc: 'Dash through foes with i-frames! Hitting Scorched foes triggers a 135px AoE blast, 15% Flame Shield & 40% CD refund.',
+    shieldDesc: 'Dash through foes with i-frames! Hitting Scorched foes triggers a 135px AoE blast & 40% CD refund.',
     parryLabel: '🔥 BLAZE COUNTER!',
     beastName: 'LIVING INFERNO', beastIcon: '🔥', beastColor: '#ff6b35', beastAccent: '#ffd166', beastDur: 6.0
   },
@@ -601,22 +601,22 @@ EC.ELEMENT_KIT = {
     beastName: 'LIVING TIDE', beastIcon: '🌊', beastColor: '#48cae4', beastAccent: '#caf0f8', beastDur: 6.0
   },
   earth: {
-    ballName: 'Erupting Peak', ballShort: 'Peak', ballIcon: '⛰️', ballColor: '#c77dff', ballCore: '#f3d9fa', ballCd: 4.5,
+    ballName: 'Erupting Peak', ballShort: 'Peak', ballIcon: '⛰️', ballColor: '#c77dff', ballCore: '#f3d9fa', ballCd: 4.1,
     ballDesc: 'Summons a jagged rock mountain that blasts & knocks opponents away. Knocking foes into your Wall triggers WALL SLAM!',
-    dashName: 'Stone Brace', dashShort: 'Block', dashIcon: '🛡️', dashColor: '#c77dff', dashCd: 2.5,
-    dashDesc: 'Replaces Dash with Block! Brace (0.65s) to negate 85-100% damage & knockback. First 0.35s triggers Perfect Guard!',
-    shieldName: 'Stone Rampart', shieldShort: 'Wall', shieldIcon: '🧱', shieldColor: '#9d4edd', shieldCd: 6.2,
+    dashName: 'Earth Burrow', dashShort: 'Burrow', dashIcon: '🕳️', dashColor: '#c77dff', dashCd: 2.45,
+    dashDesc: 'Dive underground (0.36s) to glide freely under swarms & shots, then erupt in a 115px knockback shockwave! (Cannot burrow while Rooted)',
+    shieldName: 'Stone Rampart', shieldShort: 'Wall', shieldIcon: '🧱', shieldColor: '#9d4edd', shieldCd: 5.6,
     shieldDesc: 'Raises a solid stone wall for 6s that physically blocks enemies and destroys enemy projectiles.',
-    parryLabel: '🪨 PERFECT GUARD!',
+    parryLabel: '🕳️ PERFECT BURROW!',
     beastName: 'TECTONIC COLOSSUS', beastIcon: '⛰️', beastColor: '#c77dff', beastAccent: '#e0aaff', beastDur: 6.5
   },
   wood: {
-    ballName: 'Entangling Roots', ballShort: 'Roots', ballIcon: '🌿', ballColor: '#52b788', ballCore: '#d8f3dc', ballCd: 4.0,
-    ballDesc: 'Erupts thorns (1.75x burst) & traps enemies in a 3.1s root zone (+50% LMB dmg vs rooted).',
-    dashName: 'Sylvan Sprint', dashShort: 'Sprint', dashIcon: '🍃', dashColor: '#52b788', dashCd: 2.1,
+    ballName: 'Entangling Roots', ballShort: 'Roots', ballIcon: '🌿', ballColor: '#52b788', ballCore: '#d8f3dc', ballCd: 3.9,
+    ballDesc: 'Erupts thorns (1.95x burst) & traps enemies in a 3.2s root zone (+60% LMB dmg vs rooted).',
+    dashName: 'Sylvan Sprint', dashShort: 'Sprint', dashIcon: '🍃', dashColor: '#52b788', dashCd: 2.0,
     dashDesc: 'Replaces Dash with a +65% Move Speed surge for 1.55s (with a brief Perfect Dodge window on startup).',
-    shieldName: 'Sanctuary Canopy', shieldShort: 'Canopy', shieldIcon: '🌳', shieldColor: '#74c69d', shieldCd: 5.8,
-    shieldDesc: 'Blooms a protective nature zone (5.6s) granting 40% Damage Reduction and steady healing while inside.',
+    shieldName: 'Sanctuary Canopy', shieldShort: 'Canopy', shieldIcon: '🌳', shieldColor: '#74c69d', shieldCd: 5.6,
+    shieldDesc: 'Blooms a protective nature zone (5.6s) granting 42% Damage Reduction and steady healing while inside.',
     parryLabel: '🌿 SYLVAN DODGE!',
     beastName: 'BRIAR TREANT', beastIcon: '🌳', beastColor: '#52b788', beastAccent: '#b7e4c7', beastDur: 6.5
   },

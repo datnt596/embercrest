@@ -311,8 +311,15 @@ EC.Survival = (function () {
 // ============================================================================
 EC.Duel = (function () {
   const CHAMPION_IDS = ['vex', 'lyra', 'bram', 'kael', 'malrik'];
+  const DIFFICULTY_ORDER = ['easy', 'normal', 'hard'];
+  const DIFFICULTIES = {
+    easy:   { id: 'easy',   label: 'EASY',   icon: '🟢', reactChance: 0.18, dmgMult: 0.80, cdMult: 1.22, color: '#52b788', desc: '18% react • relaxed pace' },
+    normal: { id: 'normal', label: 'NORMAL', icon: '🟡', reactChance: 0.38, dmgMult: 1.18, cdMult: 1.00, color: '#ffd166', desc: '38% react • intense duel' },
+    hard:   { id: 'hard',   label: 'HARD',   icon: '🔴', reactChance: 0.60, dmgMult: 1.48, cdMult: 0.84, color: '#e63946', desc: '60% react • relentless' }
+  };
 
-  function start(game, championId) {
+  function start(game, championId, difficulty = 'normal') {
+    const diffId = DIFFICULTIES[difficulty] ? difficulty : 'normal';
     let pickId = championId;
     let ch = null;
     if (pickId && String(pickId).startsWith('elem_')) {
@@ -346,6 +353,7 @@ EC.Duel = (function () {
     game.duel = {
       championId: pickId,
       champion: ch,
+      difficulty: diffId,
       round: 1,
       maxRounds: 3,
       winsNeeded: 2,
@@ -389,15 +397,18 @@ EC.Duel = (function () {
     game.player.aimAngle = 0;
 
     let boss;
+    const diffCfg = DIFFICULTIES[d.difficulty] || DIFFICULTIES.normal;
     if (ch.isElemental) {
       boss = EC.AI.createEnemy('elemental_duelist', cx + 210, cy, 3, {
         classId: ch.classId,
-        playerLevel: (game.save && game.save.level) || 1
+        playerLevel: (game.save && game.save.level) || 1,
+        duelDiff: d.difficulty
       });
     } else {
       const sec = EC.SECTORS.find(s => s.championId === ch.id);
       const tier = sec ? sec.tier : 3;
       boss = EC.AI.createEnemy('champion', cx + 210, cy, tier, { championId: ch.id });
+      boss.damage = Math.max(8, Math.round(boss.damage * (d.difficulty === 'easy' ? 0.78 : d.difficulty === 'hard' ? 1.28 : 1.0)));
     }
     boss.facing = -1;
     boss.stunTimer = 1.4;
@@ -418,7 +429,7 @@ EC.Duel = (function () {
 
     EC.Audio.play('beacon');
     EC.Audio.setIntensity('boss');
-    game.showBanner(`⚔️ ROUND ${d.round} — BEST OF 3`, `VS ${ch.name.toUpperCase()} (${ch.title})`, ch.color);
+    game.showBanner(`⚔️ ROUND ${d.round} — ${diffCfg.label} DUEL`, `VS ${ch.name.toUpperCase()} (${ch.title})`, ch.color);
   }
 
   function update(game, dt) {
@@ -552,6 +563,7 @@ EC.Duel = (function () {
     EC.UI.showDuelSummary(game, {
       won,
       champion: d.champion,
+      difficulty: d.difficulty || 'normal',
       playerWins: d.playerWins,
       rivalWins: d.rivalWins,
       durationSec: Math.round(d.totalElapsed),
@@ -565,6 +577,8 @@ EC.Duel = (function () {
 
   return {
     CHAMPION_IDS,
+    DIFFICULTY_ORDER,
+    DIFFICULTIES,
     start,
     update,
     onEnemyKilled,

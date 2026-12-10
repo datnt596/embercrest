@@ -10,6 +10,7 @@ EC.Audio = (function () {
   let musicTimer = null;
   let musicStep = 0;
   let musicIntensity = 'calm'; // 'calm' | 'action' | 'boss'
+  let lastChargeCueAt = 0;
 
   function ensureContext() {
     if (!ctx) {
@@ -185,6 +186,13 @@ EC.Audio = (function () {
         case 'turret_shot':
           tone(880, 0.06, 'square', 0.08, 420);
           break;
+        case 'charge_cue': {
+          const nowMs = performance.now();
+          if (nowMs - lastChargeCueAt < 90) break;
+          lastChargeCueAt = nowMs;
+          tone(420, 0.11, 'triangle', 0.10, 780);
+          break;
+        }
         case 'snare':
           tone(420, 0.24, 'sine', 0.18, 130);
           tone(210, 0.26, 'triangle', 0.14, 90, 0.04);

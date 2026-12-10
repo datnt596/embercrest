@@ -21,6 +21,7 @@ EC.AI = (function () {
       dead: false,
       hitFlash: 0,
       stunTimer: 0,
+      stunImmuneTimer: 0,
       vulnTimer: 0,
       slowTimer: 0,
       rootTimer: 0,
@@ -29,6 +30,11 @@ EC.AI = (function () {
       scorchTickCd: 0,
       spikeTickCd: 0,
       wallSlamReady: 0,
+      reactCheckCd: 0,
+      fightElapsed: 0,
+      burrowTimer: 0,
+      invulnTimer: 0,
+      duelDiff: extra.duelDiff || 'normal',
       state: 'idle', // 'idle' | 'chase' | 'windup' | 'dash' | 'cooldown'
       stateTimer: 0.4 + Math.random() * 0.6,
       attackCd: 0.7 + Math.random() * 0.7,
@@ -39,6 +45,9 @@ EC.AI = (function () {
       windupAngle: 0,
       windupX: 0,
       windupY: 0,
+      chargeCueTimer: 0,
+      chargeCueMax: 0,
+      chargeCueColor: '#c77dff',
       phase2: false,
       isBoss: kind === 'champion' || kind === 'elemental_duelist',
       isElementalDuelist: kind === 'elemental_duelist',
@@ -99,16 +108,19 @@ EC.AI = (function () {
     } else if (kind === 'elemental_duelist') {
       const cid = extra.classId || 'fire';
       const cls = EC.getClassDef(cid);
-      const hpByElem = { fire: 680, water: 620, earth: 880, wood: 700, iron: 720 };
-      const spdByElem = { fire: 162, water: 172, earth: 136, wood: 168, iron: 146 };
-      const dmgByElem = { fire: 28, water: 21, earth: 34, wood: 20, iron: 20 };
+      const diffCfg = (EC.Duel && EC.Duel.DIFFICULTIES && EC.Duel.DIFFICULTIES[extra.duelDiff]) || { dmgMult: 1.18, reactChance: 0.38, cdMult: 1.0 };
+      const hpByElem = { fire: 640, water: 600, earth: 820, wood: 670, iron: 690 };
+      const spdByElem = { fire: 176, water: 186, earth: 152, wood: 182, iron: 162 };
+      const dmgByElem = { fire: 32, water: 25, earth: 38, wood: 24, iron: 24 };
       const lvScale = 1 + Math.max(0, (extra.playerLevel || 1) - 1) * 0.12;
-      base.maxHp = Math.round((hpByElem[cid] || 680) * lvScale);
-      base.speed = spdByElem[cid] || 156;
-      base.damage = Math.round((dmgByElem[cid] || 24) * (1 + Math.max(0, (extra.playerLevel || 1) - 1) * 0.08));
+      base.maxHp = Math.round((hpByElem[cid] || 660) * lvScale);
+      base.speed = spdByElem[cid] || 168;
+      base.damage = Math.round((dmgByElem[cid] || 26) * (1 + Math.max(0, (extra.playerLevel || 1) - 1) * 0.08) * diffCfg.dmgMult);
+      base.reactChance = diffCfg.reactChance;
+      base.cdMult = diffCfg.cdMult;
       base.color = cls.color;
       base.name = `${cls.icon} ${cls.name}`;
-      base.title = `${cls.element.toUpperCase()} WARDEN (${cls.role})`;
+      base.title = `${cls.element.toUpperCase()} WARDEN • ${(extra.duelDiff || 'normal').toUpperCase()}`;
       base.xp = 360;
       base.radius = 15;
     }
@@ -220,6 +232,7 @@ EC.AI = (function () {
     for (const e of game.enemies) {
       if (e.dead) continue;
       if (e.hitFlash > 0) e.hitFlash -= dt;
+      if (e.stunImmuneTimer > 0) e.stunImmuneTimer -= dt;
       if (e.vulnTimer > 0) e.vulnTimer -= dt;
       if (e.slowTimer > 0) e.slowTimer -= dt;
       if (e.rootTimer > 0) e.rootTimer -= dt;
@@ -232,11 +245,12 @@ EC.AI = (function () {
           e.scorchTickCd = 0.50;
           const burnDmg = Math.max(4, Math.round((p ? p.stats.attack : 22) * 0.30));
           game.spawnParticles(e.x, e.y, '#ff6b35', 4);
-          game.damageEnemy(e, burnDmg, { label: '🔥' });
+          game.damageEnemy(e, burnDmg, { label: '🔥', noReact: true });
           if (e.dead) continue;
         }
       }
       if (e.wallSlamReady > 0) e.wallSlamReady -= dt;
+      if (e.chargeCueTimer > 0) e.chargeCueTimer -= dt;
       if (e.attackCd > 0) e.attackCd -= dt;
 
       // Apply knockback decay (and check Earth WALL SLAM combo!)
@@ -259,6 +273,7 @@ EC.AI = (function () {
 
       if (e.stunTimer > 0) {
         e.stunTimer -= dt;
+        e.chargeCueTimer = 0;
         continue;
       }
 
@@ -443,15 +458,15 @@ EC.AI = (function () {
         life: 0.35, maxLife: 0.35, color: '#ff595e'
       });
     } else if (e.kind === 'striker') {
+      // Normal ranged enemy: NO ground line — crisp on-enemy charge glow/flash + cue sound!
       e.state = 'windup';
       e.windupAction = 'bolt';
       e.windupAngle = ang;
       e.stateTimer = 0.44;
-      game.telegraphs.push({
-        kind: 'line', owner: e, trackOwnerAngle: true,
-        x: e.x, y: e.y, angle: ang, length: 340, width: 10,
-        life: 0.44, maxLife: 0.44, color: '#c77dff'
-      });
+      e.chargeCueTimer = 0.44;
+      e.chargeCueMax = 0.44;
+      e.chargeCueColor = '#c77dff';
+      EC.Audio.play('charge_cue');
     } else if (e.kind === 'brute') {
       if (dPlayer > 140) return;
       e.state = 'windup';
@@ -466,6 +481,7 @@ EC.AI = (function () {
       });
     } else if (e.kind === 'rival') {
       if (dPlayer < 165 && Math.random() < 0.55) {
+        // Dash keeps full ground line warning!
         e.state = 'windup';
         e.windupAction = 'lunge';
         e.windupAngle = ang;
@@ -476,15 +492,15 @@ EC.AI = (function () {
           life: 0.33, maxLife: 0.33, color: '#ff4d6d'
         });
       } else {
+        // Normal ranged volley: NO ground line — on-enemy charge glow/flash + cue sound!
         e.state = 'windup';
         e.windupAction = 'fan';
         e.windupAngle = ang;
         e.stateTimer = 0.42;
-        game.telegraphs.push({
-          kind: 'line', owner: e,
-          x: e.x, y: e.y, angle: ang, length: 270, width: 34,
-          life: 0.42, maxLife: 0.42, color: '#ff9f1c'
-        });
+        e.chargeCueTimer = 0.42;
+        e.chargeCueMax = 0.42;
+        e.chargeCueColor = '#ff9f1c';
+        EC.Audio.play('charge_cue');
       }
     } else if (e.kind === 'champion') {
       const roll = Math.random();
@@ -555,7 +571,8 @@ EC.AI = (function () {
       EC.Audio.play('dash');
       game.spawnParticles(e.x, e.y, e.color || '#ff595e', 6);
     } else if (act === 'bolt') {
-      const spd = 400;
+      // Slower, clearly visible bolts so players dodge on sight after watching the shooter!
+      const spd = 250;
       const offsets = e.tier >= 2 ? [-0.1, 0.1] : [0];
       for (const off of offsets) {
         const a = e.windupAngle + off;
@@ -566,22 +583,24 @@ EC.AI = (function () {
           vy: Math.sin(a) * spd,
           angle: a,
           radius: 8, damage: e.damage,
-          color: '#c77dff', life: 1.5
+          color: '#c77dff', life: 2.1
         });
       }
       EC.Audio.play('turret_shot');
     } else if (act === 'fan') {
       const count = e.isBoss ? (e.phase2 ? 9 : 6) : 5;
-      const spread = e.isBoss ? 1.25 : 0.72;
+      const spread = e.isBoss ? 1.25 : 0.78;
+      const spd = e.isBoss ? 355 : 240;
+      const life = e.isBoss ? 1.6 : 2.1;
       for (let i = 0; i < count; i++) {
         const a = e.windupAngle - spread / 2 + (spread * i) / Math.max(1, count - 1);
         game.projectiles.push({
           team: 'enemy', kind: 'bolt',
           x: e.x, y: e.y,
-          vx: Math.cos(a) * 355,
-          vy: Math.sin(a) * 355,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
           angle: a, radius: 8, damage: Math.round(e.damage * 0.9),
-          color: e.color || '#ff9f1c', life: 1.6
+          color: e.color || '#ff9f1c', life
         });
       }
       EC.Audio.play('lance');
@@ -654,19 +673,149 @@ EC.AI = (function () {
   }
 
   // ===========================================================================
+  // REACTIVE AI DEFENSE (triggers when player melee/skill/projectile threatens!)
+  // ===========================================================================
+  function tryDuelistReact(game, e, threatX, threatY, isProjectile = false) {
+    if (!e || !e.isElementalDuelist || e.dead || e.stunTimer > 0) return false;
+    if (e.invulnTimer > 0 || e.burrowTimer > 0 || e.transparentTimer > 0 || e.counterStanceTimer > 0) return false;
+    if (e.reactCheckCd > 0) return false;
+    e.reactCheckCd = 0.55; // Roll cleanly once per incoming threat burst
+
+    const chance = e.reactChance !== undefined ? e.reactChance : 0.38;
+    if (Math.random() > chance) return false;
+
+    const cid = e.classId || 'fire';
+    const ekit = EC.getElementKit(cid);
+    const cdScale = e.cdMult || 1.0;
+    const angFromThreat = Math.atan2(e.y - threatY, e.x - threatX);
+    const sideDir = Math.random() < 0.5 ? 1 : -1;
+    const dodgeAng = angFromThreat + (Math.PI / 2) * sideDir * 0.7;
+
+    // Cancel slow windup to defensively react like a real player!
+    const cancelWindup = () => {
+      if (e.state === 'windup') {
+        e.state = 'chase';
+        e.stateTimer = 0;
+        game.telegraphs = game.telegraphs.filter(t => t.owner !== e);
+      }
+    };
+
+    if (cid === 'water') {
+      if (e.cdQ <= 0) {
+        cancelWindup();
+        e.cdQ = (ekit.ballCd || 3.4) * cdScale;
+        e.counterStanceTimer = 0.52;
+        EC.Audio.play('barrier');
+        game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 10, maxRadius: 42, color: '#48cae4', life: 0.28, maxLife: 0.28 });
+        game.addFloatText(e.x, e.y - 30, '💧 RIPOSTE!', '#90e0ef', 12);
+        return true;
+      }
+      if (e.cdShift <= 0) {
+        cancelWindup();
+        e.cdShift = (ekit.dashCd || 0.82) * cdScale * 1.1;
+        e.state = 'dash'; e.stateTimer = 0.16; e.invulnTimer = 0.22; e.dashDamages = false;
+        e.vx = Math.cos(dodgeAng) * 580; e.vy = Math.sin(dodgeAng) * 580;
+        EC.Audio.play('dash');
+        game.addFloatText(e.x, e.y - 26, '💨 EVADE!', '#90e0ef', 11);
+        return true;
+      }
+      if (e.cdE <= 0) {
+        cancelWindup();
+        e.cdE = (ekit.shieldCd || 7.4) * cdScale;
+        e.transparentTimer = 1.8; e.invulnTimer = 0.30;
+        EC.Audio.play('dash');
+        game.addFloatText(e.x, e.y - 28, '🌫️ MIST VEIL!', '#caf0f8', 12);
+        return true;
+      }
+    } else if (cid === 'earth') {
+      if (e.cdShift <= 0 && (e.rootTimer || 0) <= 0) {
+        cancelWindup();
+        e.cdShift = (ekit.dashCd || 2.45) * cdScale;
+        e.burrowTimer = 0.36; e.invulnTimer = 0.38;
+        EC.Audio.play('dash');
+        game.spawnParticles(e.x, e.y, '#c77dff', 12);
+        game.addFloatText(e.x, e.y - 28, '🕳️ BURROW!', '#e0aaff', 12);
+        return true;
+      }
+      if (isProjectile && e.cdE <= 0) {
+        cancelWindup();
+        e.cdE = (ekit.shieldCd || 5.6) * cdScale;
+        const angToP = Math.atan2(threatY - e.y, threatX - e.x);
+        const wx = e.x + Math.cos(angToP) * 58;
+        const wy = e.y + Math.sin(angToP) * 58;
+        const walls = game.hazards.filter(h => h.team === 'enemy' && h.kind === 'earth_wall');
+        if (walls.length >= 2) walls[0].life = 0;
+        game.hazards.push({ team: 'enemy', kind: 'earth_wall', x: wx, y: wy, angle: angToP + Math.PI / 2, halfLen: 58, halfThick: 14, life: 5.5, maxLife: 5.5 });
+        EC.Audio.play('build');
+        game.addFloatText(wx, wy - 24, '🧱 WALL BLOCK!', '#e0aaff', 12);
+        return true;
+      }
+    } else if (cid === 'iron') {
+      if (e.cdShift <= 0) {
+        cancelWindup();
+        e.cdShift = (ekit.dashCd || 3.05) * cdScale;
+        e.armorBuffTimer = 2.15;
+        e.shield = Math.max(e.shield, Math.round(e.maxHp * 0.16));
+        e.shieldTimer = Math.max(e.shieldTimer, 2.15);
+        e.invulnTimer = 0.24; // Brief Iron Deflect!
+        EC.Audio.play('parry');
+        game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 12, maxRadius: 92, color: '#4cc9f0', life: 0.28, maxLife: 0.28 });
+        game.addFloatText(e.x, e.y - 30, '⚙️ IRON DEFLECT!', '#4cc9f0', 12);
+        if (Math.hypot(game.player.x - e.x, game.player.y - e.y) <= 105) {
+          EC.Entities.damagePlayer(game, Math.round(e.damage * 0.9), e.x, e.y);
+        }
+        return true;
+      }
+    } else if (cid === 'wood') {
+      if (e.cdShift <= 0) {
+        cancelWindup();
+        e.cdShift = (ekit.dashCd || 2.0) * cdScale;
+        e.sprintTimer = 1.45; e.invulnTimer = 0.26;
+        EC.Audio.play('dash');
+        game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 10, maxRadius: 48, color: '#95d5b2', life: 0.26, maxLife: 0.26 });
+        game.addFloatText(e.x, e.y - 28, '🍃 SYLVAN EVADE!', '#95d5b2', 12);
+        return true;
+      }
+    } else if (cid === 'fire') {
+      if (e.cdShift <= 0) {
+        cancelWindup();
+        e.cdShift = (ekit.dashCd || 1.80) * cdScale;
+        e.state = 'dash'; e.stateTimer = 0.22; e.invulnTimer = 0.28; e.dashDamages = false;
+        e.vx = Math.cos(dodgeAng) * 660; e.vy = Math.sin(dodgeAng) * 660;
+        EC.Audio.play('dash');
+        game.addFloatText(e.x, e.y - 26, '☄️ BLAZE EVADE!', '#ff6b35', 11);
+        return true;
+      }
+      if (e.cdE <= 0) {
+        cancelWindup();
+        e.cdE = (ekit.shieldCd || 5.15) * cdScale;
+        const angToP = Math.atan2(game.player.y - e.y, game.player.x - e.x);
+        e.state = 'dash'; e.stateTimer = 0.22; e.invulnTimer = 0.26; e.dashDamages = true;
+        e.vx = Math.cos(angToP) * 700; e.vy = Math.sin(angToP) * 700;
+        EC.Audio.play('slam');
+        game.addFloatText(e.x, e.y - 28, '🔥 COUNTER RUSH!', '#ff9f1c', 12);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // ===========================================================================
   // ELEMENTAL WARDEN 1v1 DUELIST AI (uses all 5 real elemental kits & R forms!)
   // ===========================================================================
   function updateElementalDuelist(game, e, dt, obstacles) {
     const p = game.player;
     const world = game.world;
     const cid = e.classId || 'fire';
-    const cls = EC.getClassDef(cid);
     const ekit = EC.getElementKit(cid);
+    const cdScale = e.cdMult || 1.0;
 
     if (e.cdQ > 0) e.cdQ -= dt;
     if (e.cdE > 0) e.cdE -= dt;
     if (e.cdShift > 0) e.cdShift -= dt;
     if (e.transformCd > 0) e.transformCd -= dt;
+    if (e.reactCheckCd > 0) e.reactCheckCd -= dt;
+    if (e.invulnTimer > 0) e.invulnTimer -= dt;
     if (e.transparentTimer > 0) e.transparentTimer -= dt;
     if (e.counterStanceTimer > 0) e.counterStanceTimer -= dt;
     if (e.blockTimer > 0) e.blockTimer -= dt;
@@ -676,6 +825,9 @@ EC.AI = (function () {
       e.shieldTimer -= dt;
       if (e.shieldTimer <= 0) e.shield = 0;
     }
+    if (!game.duel || game.duel.roundState === 'fight') {
+      e.fightElapsed = (e.fightElapsed || 0) + dt;
+    }
 
     const dxP = p.x - e.x;
     const dyP = p.y - e.y;
@@ -683,8 +835,25 @@ EC.AI = (function () {
     const angToPlayer = Math.atan2(dyP, dxP);
     e.facing = Math.cos(angToPlayer) >= 0 ? 1 : -1;
 
-    // Trigger Pure Elemental R Transformation at <= 55% HP (and again every 18s if still fighting)
-    if (e.transformTimer <= 0 && e.transformCd <= 0 && e.hp <= e.maxHp * 0.55) {
+    // Reactive defense against incoming player projectiles!
+    if (e.reactCheckCd <= 0) {
+      for (const pr of game.projectiles) {
+        if (pr.team !== 'player') continue;
+        const dPr = Math.hypot(pr.x - e.x, pr.y - e.y);
+        if (dPr < 88 + (pr.radius || 10)) {
+          // Verify projectile is moving toward the duelist
+          const dot = (e.x - pr.x) * pr.vx + (e.y - pr.y) * pr.vy;
+          if (dot > 0) {
+            if (tryDuelistReact(game, e, pr.x, pr.y, true)) return;
+            break;
+          }
+        }
+      }
+    }
+
+    // Trigger Pure Elemental R Transformation mid-fight (never in opening seconds!):
+    // at least 6s into the fight AND (<= 62% HP OR >= 13s elapsed), matching player Surge pacing.
+    if (e.transformTimer <= 0 && e.transformCd <= 0 && e.fightElapsed >= 6.0 && (e.hp <= e.maxHp * 0.62 || e.fightElapsed >= 13.0)) {
       triggerDuelistTransform(game, e);
     }
 
@@ -698,15 +867,35 @@ EC.AI = (function () {
       if (cid === 'wood') {
         e.regenTick -= dt;
         if (e.regenTick <= 0) {
-          e.regenTick = 0.6;
-          e.hp = Math.min(e.maxHp, e.hp + 10);
-          game.addFloatText(e.x, e.y - 26, '+10', '#52b788', 11);
+          e.regenTick = 0.55;
+          e.hp = Math.min(e.maxHp, e.hp + 12);
+          game.addFloatText(e.x, e.y - 26, '+12', '#52b788', 11);
         }
       }
       if (e.transformTimer <= 0) {
         e.phase2 = false;
-        e.transformCd = 18;
+        e.transformCd = 22;
       }
+    }
+
+    // Earth Burrow underground glide & erupt!
+    if (e.burrowTimer > 0) {
+      e.burrowTimer -= dt;
+      const bSpd = transformed ? 470 : 420;
+      EC.Entities.moveWithCollision(e, Math.cos(angToPlayer) * bSpd * dt, Math.sin(angToPlayer) * bSpd * dt, world);
+      if (Math.random() < dt * 36) {
+        game.spawnParticles(e.x, e.y + 4, '#c77dff', 1);
+      }
+      if (e.burrowTimer <= 0) {
+        const rad = transformed ? 145 : 112;
+        EC.Audio.play('slam');
+        game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 14, maxRadius: rad, color: '#c77dff', life: 0.3, maxLife: 0.3 });
+        game.spawnParticles(e.x, e.y, '#c77dff', 14);
+        if (Math.hypot(p.x - e.x, p.y - e.y) <= rad + p.radius) {
+          EC.Entities.damagePlayer(game, Math.round(e.damage * (transformed ? 1.05 : 0.78)), e.x, e.y);
+        }
+      }
+      return;
     }
 
     // Active Dash Execution (Fire Blaze Leap / Fire Inferno Rush / Water Ripple Step)
@@ -718,11 +907,11 @@ EC.AI = (function () {
       if (cid === 'fire' && Math.random() < dt * 28) {
         game.hazards.push({
           team: 'enemy', kind: 'phoenix_ember', x: e.x, y: e.y,
-          radius: 36, life: 1.5, maxLife: 1.5, tickCd: 0.1, damage: Math.round(e.damage * 0.42)
+          radius: 36, life: 1.5, maxLife: 1.5, tickCd: 0.1, damage: Math.round(e.damage * 0.45)
         });
       }
-      if (e.dashDamages && Math.hypot(p.x - e.x, p.y - e.y) < p.radius + e.radius + 14) {
-        EC.Entities.damagePlayer(game, Math.round(e.damage * 1.25), e.x, e.y);
+      if (e.dashDamages && Math.hypot(p.x - e.x, p.y - e.y) < p.radius + e.radius + 16) {
+        EC.Entities.damagePlayer(game, Math.round(e.damage * 1.32), e.x, e.y);
         e.dashDamages = false;
       }
       if (e.stateTimer <= 0) {
@@ -745,40 +934,39 @@ EC.AI = (function () {
     let spdMult = (e.slowTimer > 0 ? 0.55 : 1.0);
     if (e.blockTimer > 0) spdMult *= 0.35;
     if (e.sprintTimer > 0) spdMult *= 1.55;
-    if (e.transparentTimer > 0) spdMult *= 1.42;
+    if (e.transparentTimer > 0) spdMult *= 1.45;
     if (transformed) spdMult *= (cid === 'water' || cid === 'wood' ? 1.25 : 1.18);
 
     let moveVx = 0, moveVy = 0;
     const perp = angToPlayer + (Math.PI / 2) * e.strafeDir;
-    if (Math.random() < dt * 0.9) e.strafeDir *= -1;
+    if (Math.random() < dt * 1.1) e.strafeDir *= -1;
 
     if (cid === 'water') {
-      const pref = 220;
+      const pref = 215;
       if (dPlayer < pref - 45) { moveVx = -Math.cos(angToPlayer) * 0.9; moveVy = -Math.sin(angToPlayer) * 0.9; }
       else if (dPlayer > pref + 50) { moveVx = Math.cos(angToPlayer) * 0.9; moveVy = Math.sin(angToPlayer) * 0.9; }
       else { moveVx = Math.cos(perp) * 0.85; moveVy = Math.sin(perp) * 0.85; }
     } else if (cid === 'wood') {
-      // Fight near own Sanctuary if active, otherwise kite at long whip range!
       const mySanct = game.hazards.find(h => h.team === 'enemy' && h.kind === 'sanctuary');
       if (mySanct && Math.hypot(e.x - mySanct.x, e.y - mySanct.y) > mySanct.radius * 0.65) {
         const sa = Math.atan2(mySanct.y - e.y, mySanct.x - e.x);
         moveVx = Math.cos(sa) * 0.9; moveVy = Math.sin(sa) * 0.9;
       } else {
-        const pref = 135;
-        if (dPlayer < pref - 30) { moveVx = -Math.cos(angToPlayer) * 0.7; moveVy = -Math.sin(angToPlayer) * 0.7; }
-        else if (dPlayer > pref + 30) { moveVx = Math.cos(angToPlayer) * 0.85; moveVy = Math.sin(angToPlayer) * 0.85; }
-        else { moveVx = Math.cos(perp) * 0.75; moveVy = Math.sin(perp) * 0.75; }
+        const pref = 128;
+        if (dPlayer < pref - 28) { moveVx = -Math.cos(angToPlayer) * 0.7; moveVy = -Math.sin(angToPlayer) * 0.7; }
+        else if (dPlayer > pref + 28) { moveVx = Math.cos(angToPlayer) * 0.88; moveVy = Math.sin(angToPlayer) * 0.88; }
+        else { moveVx = Math.cos(perp) * 0.78; moveVy = Math.sin(perp) * 0.78; }
       }
     } else if (cid === 'iron') {
-      const pref = 165;
-      if (dPlayer < pref - 45) { moveVx = -Math.cos(angToPlayer) * 0.6; moveVy = -Math.sin(angToPlayer) * 0.6; }
-      else if (dPlayer > pref + 55) { moveVx = Math.cos(angToPlayer) * 0.8; moveVy = Math.sin(angToPlayer) * 0.8; }
-      else { moveVx = Math.cos(perp) * 0.65; moveVy = Math.sin(perp) * 0.65; }
+      const pref = 160;
+      if (dPlayer < pref - 42) { moveVx = -Math.cos(angToPlayer) * 0.6; moveVy = -Math.sin(angToPlayer) * 0.6; }
+      else if (dPlayer > pref + 50) { moveVx = Math.cos(angToPlayer) * 0.82; moveVy = Math.sin(angToPlayer) * 0.82; }
+      else { moveVx = Math.cos(perp) * 0.68; moveVy = Math.sin(perp) * 0.68; }
     } else {
-      // Fire & Earth: aggressive close-in + strafe
-      if (dPlayer > 68) {
-        moveVx = Math.cos(angToPlayer) * 0.92 + Math.cos(perp) * 0.25;
-        moveVy = Math.sin(angToPlayer) * 0.92 + Math.sin(perp) * 0.25;
+      // Fire & Earth: aggressive pressure + strafe
+      if (dPlayer > 64) {
+        moveVx = Math.cos(angToPlayer) * 0.95 + Math.cos(perp) * 0.25;
+        moveVy = Math.sin(angToPlayer) * 0.95 + Math.sin(perp) * 0.25;
       } else {
         moveVx = Math.cos(perp) * 0.65; moveVy = Math.sin(perp) * 0.65;
       }
@@ -788,103 +976,103 @@ EC.AI = (function () {
       const myObs = obstacles.filter(o => o.team !== 'enemy');
       EC.Entities.moveWithCollision(e, moveVx * e.speed * spdMult * dt, moveVy * e.speed * spdMult * dt, world, myObs);
       e.walkPhase += dt * 7;
-      // Transformed movement passives!
       if (transformed && e.trailCd <= 0) {
         if (cid === 'fire') {
-          e.trailCd = 0.35;
-          game.hazards.push({ team: 'enemy', kind: 'phoenix_ember', x: e.x, y: e.y, radius: 42, life: 1.5, maxLife: 1.5, tickCd: 0.1, damage: Math.round(e.damage * 0.45) });
+          e.trailCd = 0.32;
+          game.hazards.push({ team: 'enemy', kind: 'phoenix_ember', x: e.x, y: e.y, radius: 42, life: 1.5, maxLife: 1.5, tickCd: 0.1, damage: Math.round(e.damage * 0.48) });
         } else if (cid === 'earth') {
-          e.trailCd = 0.72;
-          game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 14, maxRadius: 92, color: '#c77dff', life: 0.26, maxLife: 0.26 });
-          if (Math.hypot(p.x - e.x, p.y - e.y) <= 92 + p.radius) {
-            EC.Entities.damagePlayer(game, Math.round(e.damage * 0.55), e.x, e.y);
+          e.trailCd = 0.64;
+          game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 14, maxRadius: 96, color: '#c77dff', life: 0.26, maxLife: 0.26 });
+          if (Math.hypot(p.x - e.x, p.y - e.y) <= 96 + p.radius) {
+            EC.Entities.damagePlayer(game, Math.round(e.damage * 0.58), e.x, e.y);
           }
         } else if (cid === 'wood') {
-          e.trailCd = 0.85;
-          game.hazards.push({ team: 'enemy', kind: 'root_zone', x: e.x, y: e.y, radius: 50, life: 1.8, maxLife: 1.8, tickCd: 0.15, damage: Math.round(e.damage * 0.28) });
+          e.trailCd = 0.78;
+          game.hazards.push({ team: 'enemy', kind: 'root_zone', x: e.x, y: e.y, radius: 52, life: 1.9, maxLife: 1.9, tickCd: 0.15, damage: Math.round(e.damage * 0.34) });
         } else if (cid === 'iron') {
-          e.trailCd = 1.45;
-          game.hazards.push({ team: 'enemy', kind: 'spikes', x: e.x, y: e.y, radius: 46, life: 4.0, maxLife: 4.0, tickCd: 0.1, damage: Math.round(e.damage * 0.38) });
+          e.trailCd = 1.3;
+          game.hazards.push({ team: 'enemy', kind: 'spikes', x: e.x, y: e.y, radius: 46, life: 4.0, maxLife: 4.0, tickCd: 0.1, damage: Math.round(e.damage * 0.42) });
         }
       }
     }
 
-    // Instant defensive/mobility Shift skills when off cooldown
+    // Proactive Shift skills (matching player CDs scaled by difficulty!)
     if (e.cdShift <= 0) {
-      if (cid === 'fire' && dPlayer > 170) {
-        e.cdShift = 2.6;
-        e.state = 'dash'; e.stateTimer = 0.22; e.dashDamages = false;
-        e.vx = Math.cos(angToPlayer) * 620; e.vy = Math.sin(angToPlayer) * 620;
+      if (cid === 'fire' && dPlayer > 155) {
+        e.cdShift = (ekit.dashCd || 1.80) * cdScale;
+        e.state = 'dash'; e.stateTimer = 0.22; e.invulnTimer = 0.26; e.dashDamages = false;
+        e.vx = Math.cos(angToPlayer) * 650; e.vy = Math.sin(angToPlayer) * 650;
         EC.Audio.play('dash');
         game.addFloatText(e.x, e.y - 26, '☄️ BLAZE LEAP', '#ff6b35', 11);
         return;
       } else if (cid === 'water' && dPlayer < 130) {
-        e.cdShift = 1.35;
+        e.cdShift = (ekit.dashCd || 0.82) * cdScale * 1.1;
         const away = angToPlayer + Math.PI + (Math.random() - 0.5) * 0.9;
-        e.state = 'dash'; e.stateTimer = 0.13; e.dashDamages = false;
-        e.vx = Math.cos(away) * 520; e.vy = Math.sin(away) * 520;
+        e.state = 'dash'; e.stateTimer = 0.16; e.invulnTimer = 0.18; e.dashDamages = false;
+        e.vx = Math.cos(away) * 580; e.vy = Math.sin(away) * 580;
         EC.Audio.play('dash');
         return;
-      } else if (cid === 'earth' && dPlayer < 125) {
-        e.cdShift = 3.2;
-        e.blockTimer = 0.85;
-        EC.Audio.play('barrier');
-        game.addFloatText(e.x, e.y - 28, '🛡️ STONE BRACE', '#e0aaff', 11);
-      } else if (cid === 'wood' && dPlayer < 130) {
-        e.cdShift = 3.5;
-        e.sprintTimer = 1.35;
+      } else if (cid === 'earth' && dPlayer > 130 && (e.rootTimer || 0) <= 0) {
+        e.cdShift = (ekit.dashCd || 2.45) * cdScale;
+        e.burrowTimer = 0.36; e.invulnTimer = 0.36;
+        EC.Audio.play('dash');
+        game.spawnParticles(e.x, e.y, '#c77dff', 10);
+        game.addFloatText(e.x, e.y - 28, '🕳️ EARTH BURROW', '#e0aaff', 11);
+        return;
+      } else if (cid === 'wood' && dPlayer < 120) {
+        e.cdShift = (ekit.dashCd || 2.0) * cdScale;
+        e.sprintTimer = 1.45; e.invulnTimer = 0.22;
         EC.Audio.play('dash');
         game.addFloatText(e.x, e.y - 28, '🍃 SYLVAN SPRINT', '#95d5b2', 11);
-      } else if (cid === 'iron' && dPlayer < 180) {
-        e.cdShift = 4.8;
-        e.armorBuffTimer = 2.0;
-        e.shield = Math.max(e.shield, 95);
-        e.shieldTimer = Math.max(e.shieldTimer, 2.0);
+      } else if (cid === 'iron' && dPlayer < 190) {
+        e.cdShift = (ekit.dashCd || 3.05) * cdScale;
+        e.armorBuffTimer = 2.15;
+        e.shield = Math.max(e.shield, Math.round(e.maxHp * 0.16));
+        e.shieldTimer = Math.max(e.shieldTimer, 2.15);
         EC.Audio.play('barrier');
         game.addFloatText(e.x, e.y - 28, '⚙️ IRONCLAD', '#f8f9fa', 11);
       }
     }
 
-    // Cast Q, E, or LMB when attackCd ready!
+    // Cast Q, E, or LMB at player-like tempo!
     if (e.attackCd > 0) return;
     if (e.cdQ <= 0 && dPlayer < 360) {
-      e.cdQ = (ekit.ballCd || 4.0) * 1.15;
+      e.cdQ = (ekit.ballCd || 3.8) * cdScale * (transformed ? 0.78 : 1.0);
       if (cid === 'fire') {
-        e.state = 'windup'; e.windupAction = 'elem_fire_wave'; e.windupAngle = angToPlayer; e.stateTimer = 0.42;
-        game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: angToPlayer, length: 260, width: 58, life: 0.42, maxLife: 0.42, color: '#ff6b35' });
+        e.state = 'windup'; e.windupAction = 'elem_fire_wave'; e.windupAngle = angToPlayer; e.stateTimer = 0.32;
+        game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: angToPlayer, length: 270, width: 58, life: 0.32, maxLife: 0.32, color: '#ff6b35' });
       } else if (cid === 'water') {
-        // Tidal Riposte stance!
-        e.counterStanceTimer = 0.65;
-        e.attackCd = 0.85;
+        e.counterStanceTimer = 0.55;
+        e.attackCd = 0.55;
         EC.Audio.play('barrier');
-        game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 10, maxRadius: 42, color: '#48cae4', life: 0.3, maxLife: 0.3 });
-        game.addFloatText(e.x, e.y - 30, '💧 RIPOSTE STANCE!', '#90e0ef', 12);
+        game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 10, maxRadius: 42, color: '#48cae4', life: 0.28, maxLife: 0.28 });
+        game.addFloatText(e.x, e.y - 30, '💧 RIPOSTE!', '#90e0ef', 12);
       } else if (cid === 'earth') {
-        e.state = 'windup'; e.windupAction = 'elem_peak'; e.windupX = p.x; e.windupY = p.y; e.stateTimer = 0.62;
-        game.telegraphs.push({ kind: 'circle', owner: e, x: p.x, y: p.y, radius: 100, life: 0.62, maxLife: 0.62, color: '#c77dff' });
+        e.state = 'windup'; e.windupAction = 'elem_peak'; e.windupX = p.x; e.windupY = p.y; e.stateTimer = 0.44;
+        game.telegraphs.push({ kind: 'circle', owner: e, x: p.x, y: p.y, radius: 104, life: 0.44, maxLife: 0.44, color: '#c77dff' });
       } else if (cid === 'wood') {
-        e.state = 'windup'; e.windupAction = 'elem_roots'; e.windupX = p.x; e.windupY = p.y; e.stateTimer = 0.56;
-        game.telegraphs.push({ kind: 'circle', owner: e, x: p.x, y: p.y, radius: 98, life: 0.56, maxLife: 0.56, color: '#52b788' });
+        e.state = 'windup'; e.windupAction = 'elem_roots'; e.windupX = p.x; e.windupY = p.y; e.stateTimer = 0.40;
+        game.telegraphs.push({ kind: 'circle', owner: e, x: p.x, y: p.y, radius: 100, life: 0.40, maxLife: 0.40, color: '#52b788' });
       } else if (cid === 'iron') {
-        e.state = 'windup'; e.windupAction = 'elem_spikes'; e.windupX = p.x; e.windupY = p.y; e.stateTimer = 0.48;
-        game.telegraphs.push({ kind: 'circle', owner: e, x: p.x, y: p.y, radius: 74, life: 0.48, maxLife: 0.48, color: '#adb5bd' });
+        e.state = 'windup'; e.windupAction = 'elem_spikes'; e.windupX = p.x; e.windupY = p.y; e.stateTimer = 0.36;
+        game.telegraphs.push({ kind: 'circle', owner: e, x: p.x, y: p.y, radius: 76, life: 0.36, maxLife: 0.36, color: '#adb5bd' });
       }
       return;
     }
 
     if (e.cdE <= 0 && dPlayer < 360) {
-      e.cdE = (ekit.shieldCd || 6.0) * 1.15;
+      e.cdE = (ekit.shieldCd || 5.8) * cdScale * (transformed ? 0.78 : 1.0);
       if (cid === 'fire') {
-        e.state = 'windup'; e.windupAction = 'elem_fire_rush'; e.windupAngle = angToPlayer; e.stateTimer = 0.36;
-        game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: angToPlayer, length: 225, width: 34, life: 0.36, maxLife: 0.36, color: '#ff9f1c' });
+        e.state = 'windup'; e.windupAction = 'elem_fire_rush'; e.windupAngle = angToPlayer; e.stateTimer = 0.28;
+        game.telegraphs.push({ kind: 'line', owner: e, x: e.x, y: e.y, angle: angToPlayer, length: 230, width: 34, life: 0.28, maxLife: 0.28, color: '#ff9f1c' });
       } else if (cid === 'water') {
-        e.transparentTimer = 2.2;
-        e.attackCd = 0.55;
+        e.transparentTimer = 1.9;
+        e.attackCd = 0.40;
         EC.Audio.play('dash');
         game.effects.push({ type: 'ring', x: e.x, y: e.y, radius: 12, maxRadius: 85, color: '#90e0ef', life: 0.3, maxLife: 0.3 });
         game.addFloatText(e.x, e.y - 30, '🌫️ MIST VEIL!', '#caf0f8', 12);
       } else if (cid === 'earth') {
-        e.attackCd = 0.7;
+        e.attackCd = 0.42;
         const wx = e.x + Math.cos(angToPlayer) * 72;
         const wy = e.y + Math.sin(angToPlayer) * 72;
         const walls = game.hazards.filter(h => h.team === 'enemy' && h.kind === 'earth_wall');
@@ -893,74 +1081,76 @@ EC.AI = (function () {
         EC.Audio.play('build');
         game.addFloatText(wx, wy - 24, '🧱 STONE RAMPART!', '#e0aaff', 12);
       } else if (cid === 'wood') {
-        e.attackCd = 0.65;
+        e.attackCd = 0.40;
         const old = game.hazards.filter(h => h.team === 'enemy' && h.kind === 'sanctuary');
         if (old.length >= 1) old[0].life = 0;
-        game.hazards.push({ team: 'enemy', kind: 'sanctuary', x: e.x, y: e.y, radius: 112, life: 5.0, maxLife: 5.0, tickCd: 0.4, dr: 0.28 });
+        game.hazards.push({ team: 'enemy', kind: 'sanctuary', x: e.x, y: e.y, radius: 116, life: 5.4, maxLife: 5.4, tickCd: 0.35, dr: 0.42 });
         EC.Audio.play('barrier');
         game.addFloatText(e.x, e.y - 30, '🌳 SANCTUARY!', '#b7e4c7', 12);
       } else if (cid === 'iron') {
         const myTurrets = game.turrets.filter(t => t.team === 'enemy');
         if (myTurrets.length >= 2) myTurrets[0].life = 0;
-        e.attackCd = 0.75;
+        e.attackCd = 0.45;
         EC.Audio.play('turret_deploy');
         const tx = e.x + Math.cos(angToPlayer) * 42;
         const ty = e.y + Math.sin(angToPlayer) * 42;
         game.turrets.push({
           team: 'enemy', x: world.isSolidAt(tx, ty) ? e.x : tx, y: world.isSolidAt(tx, ty) ? e.y : ty,
-          hp: 90, maxHp: 90, damage: Math.round(e.damage * 0.62), range: 280,
-          fireCd: 0.35, fireInterval: transformed ? 0.48 : 0.66, life: 13.0, maxLife: 13.0, angle: angToPlayer, hitFlash: 0
+          hp: 95, maxHp: 95, damage: Math.round(e.damage * 0.65), range: 315,
+          fireCd: 0.25, fireInterval: transformed ? 0.38 : 0.50, life: 13.0, maxLife: 13.0, angle: angToPlayer, hitFlash: 0
         });
         game.addFloatText(e.x, e.y - 30, '🎯 AUTO-TURRET!', '#06d6a0', 12);
       }
       return;
     }
 
-    // Primary LMB Attacks
+    // Crisp, frequent Primary LMB Attacks (close to player attack speed!)
     if (cid === 'water') {
+      if (e.transparentTimer > 0.7) return; // Reposition briefly in Mist Veil before breaking stealth
+      if (e.transparentTimer > 0) e.transparentTimer = 0;
       e.comboStep = (e.comboStep % 3) + 1;
       const isThird = e.comboStep === 3;
-      e.attackCd = transformed ? 0.52 : 0.68;
+      e.attackCd = (transformed ? 0.30 : 0.40) * cdScale;
       EC.Audio.play(isThird ? 'lance' : 'turret_shot');
       const offs = transformed ? [-0.22, 0, 0.22] : [0];
       for (const off of offs) {
         const a = angToPlayer + off;
         game.projectiles.push({
           team: 'enemy', kind: 'aqua_bolt', x: e.x + Math.cos(a) * 16, y: e.y + Math.sin(a) * 16,
-          vx: Math.cos(a) * 430, vy: Math.sin(a) * 430, angle: a,
+          vx: Math.cos(a) * 440, vy: Math.sin(a) * 440, angle: a,
           radius: isThird || transformed ? 12 : 8, damage: Math.round(e.damage * (isThird ? 1.25 : 0.92)),
           aoeSplash: isThird || transformed, color: '#48cae4', life: 0.95
         });
       }
     } else if (cid === 'earth' && dPlayer < 120) {
-      e.state = 'windup'; e.windupAction = 'elem_earth_maul'; e.windupAngle = angToPlayer; e.stateTimer = transformed ? 0.42 : 0.54;
-      game.telegraphs.push({ kind: 'circle', owner: e, x: e.x + Math.cos(angToPlayer) * 34, y: e.y + Math.sin(angToPlayer) * 34, radius: transformed ? 125 : 88, life: e.stateTimer, maxLife: e.stateTimer, color: '#c77dff' });
+      e.state = 'windup'; e.windupAction = 'elem_earth_maul'; e.windupAngle = angToPlayer; e.stateTimer = transformed ? 0.30 : 0.38;
+      game.telegraphs.push({ kind: 'circle', owner: e, x: e.x + Math.cos(angToPlayer) * 34, y: e.y + Math.sin(angToPlayer) * 34, radius: transformed ? 125 : 90, life: e.stateTimer, maxLife: e.stateTimer, color: '#c77dff' });
     } else if (cid === 'wood' && dPlayer < 145) {
-      e.attackCd = 0.62;
+      e.attackCd = (transformed ? 0.30 : 0.38) * cdScale;
       EC.Audio.play('slash', 2);
-      game.effects.push({ type: 'slash', x: e.x + Math.cos(angToPlayer) * 14, y: e.y + Math.sin(angToPlayer) * 14, angle: angToPlayer, radius: 122, arcHalf: 1.15, color: '#52b788', life: 0.18, maxLife: 0.18 });
-      if (dPlayer <= 130) EC.Entities.damagePlayer(game, Math.round(e.damage * 0.85), e.x, e.y);
+      game.effects.push({ type: 'slash', x: e.x + Math.cos(angToPlayer) * 14, y: e.y + Math.sin(angToPlayer) * 14, angle: angToPlayer, radius: 125, arcHalf: 1.15, color: '#52b788', life: 0.18, maxLife: 0.18 });
+      if (dPlayer <= 132) EC.Entities.damagePlayer(game, Math.round(e.damage * (p.rootTimer > 0 ? 1.35 : 0.95)), e.x, e.y);
     } else if (cid === 'fire' && dPlayer < 105) {
       e.comboStep = (e.comboStep % 3) + 1;
       const isThird = e.comboStep === 3;
-      e.attackCd = transformed ? 0.42 : 0.55;
+      e.attackCd = (transformed ? 0.28 : 0.36) * cdScale;
       EC.Audio.play('slash', e.comboStep);
-      game.effects.push({ type: 'slash', x: e.x + Math.cos(angToPlayer) * 14, y: e.y + Math.sin(angToPlayer) * 14, angle: angToPlayer, radius: 82, arcHalf: 1.15, color: '#ff6b35', life: 0.18, maxLife: 0.18 });
-      if (dPlayer <= 92) EC.Entities.damagePlayer(game, Math.round(e.damage * (isThird ? 1.3 : 1.0)), e.x, e.y);
+      game.effects.push({ type: 'slash', x: e.x + Math.cos(angToPlayer) * 14, y: e.y + Math.sin(angToPlayer) * 14, angle: angToPlayer, radius: 84, arcHalf: 1.15, color: '#ff6b35', life: 0.18, maxLife: 0.18 });
+      if (dPlayer <= 94) EC.Entities.damagePlayer(game, Math.round(e.damage * (isThird ? 1.32 : 1.0)), e.x, e.y);
       if (isThird && transformed) {
-        game.projectiles.push({ team: 'enemy', kind: 'fire_wave', x: e.x, y: e.y, vx: Math.cos(angToPlayer) * 380, vy: Math.sin(angToPlayer) * 380, angle: angToPlayer, radius: 30, maxRadius: 78, damage: Math.round(e.damage * 1.1), color: '#ff6b35', life: 0.52, maxLife: 0.52 });
+        game.projectiles.push({ team: 'enemy', kind: 'fire_wave', x: e.x, y: e.y, vx: Math.cos(angToPlayer) * 400, vy: Math.sin(angToPlayer) * 400, angle: angToPlayer, radius: 30, maxRadius: 82, damage: Math.round(e.damage * 1.15), color: '#ff6b35', life: 0.52, maxLife: 0.52 });
       }
     } else if (cid === 'iron' && (dPlayer < 105 || transformed)) {
-      e.attackCd = 0.62;
+      e.attackCd = (transformed ? 0.32 : 0.42) * cdScale;
       EC.Audio.play('slash', 1);
       if (dPlayer < 105) {
-        game.effects.push({ type: 'slash', x: e.x + Math.cos(angToPlayer) * 14, y: e.y + Math.sin(angToPlayer) * 14, angle: angToPlayer, radius: 82, arcHalf: 0.9, color: '#adb5bd', life: 0.16, maxLife: 0.16 });
-        EC.Entities.damagePlayer(game, Math.round(e.damage * 0.78), e.x, e.y);
+        game.effects.push({ type: 'slash', x: e.x + Math.cos(angToPlayer) * 14, y: e.y + Math.sin(angToPlayer) * 14, angle: angToPlayer, radius: 84, arcHalf: 0.9, color: '#adb5bd', life: 0.16, maxLife: 0.16 });
+        EC.Entities.damagePlayer(game, Math.round(e.damage * 0.85), e.x, e.y);
       }
       if (transformed) {
         [-0.12, 0.12].forEach(off => {
           const a = angToPlayer + off;
-          game.projectiles.push({ team: 'enemy', kind: 'flechette', x: e.x + Math.cos(a) * 16, y: e.y + Math.sin(a) * 16, vx: Math.cos(a) * 520, vy: Math.sin(a) * 520, angle: a, radius: 7, damage: Math.round(e.damage * 0.65), color: '#4cc9f0', life: 0.6 });
+          game.projectiles.push({ team: 'enemy', kind: 'flechette', x: e.x + Math.cos(a) * 16, y: e.y + Math.sin(a) * 16, vx: Math.cos(a) * 540, vy: Math.sin(a) * 540, angle: a, radius: 7, damage: Math.round(e.damage * 0.68), color: '#4cc9f0', life: 0.6 });
         });
       }
     }
@@ -970,9 +1160,10 @@ EC.AI = (function () {
     const cid = e.classId || 'fire';
     const ekit = EC.getElementKit(cid);
     const p = game.player;
+    const dur = ekit.beastDur || 6.0;
     e.phase2 = true;
-    e.transformDur = 7.0;
-    e.transformTimer = 7.0;
+    e.transformDur = dur;
+    e.transformTimer = dur;
     e.trailCd = 0.1;
     EC.Audio.play('surge');
     game.addShake(9);
@@ -982,10 +1173,10 @@ EC.AI = (function () {
 
     if (cid === 'earth') {
       e.shield = Math.max(e.shield, Math.round(e.maxHp * 0.28));
-      e.shieldTimer = 7.0;
+      e.shieldTimer = dur;
     } else if (cid === 'iron') {
       e.shield = Math.max(e.shield, Math.round(e.maxHp * 0.20));
-      e.shieldTimer = 7.0;
+      e.shieldTimer = dur;
       game.turrets.push({
         team: 'enemy', x: e.x + 38, y: e.y, hp: 105, maxHp: 105,
         damage: Math.round(e.damage * 0.72), range: 300, fireCd: 0.25, fireInterval: 0.48,
@@ -1004,7 +1195,7 @@ EC.AI = (function () {
     const p = game.player;
     const act = e.windupAction;
     e.state = 'chase';
-    e.attackCd = e.transformTimer > 0 ? 0.58 : 0.78;
+    e.attackCd = (e.transformTimer > 0 ? 0.34 : 0.45) * (e.cdMult || 1.0);
 
     if (act === 'elem_fire_wave') {
       EC.Audio.play('lance');
@@ -1040,8 +1231,11 @@ EC.AI = (function () {
       }
     } else if (act === 'elem_roots') {
       EC.Audio.play('snare');
-      game.hazards.push({ team: 'enemy', kind: 'root_zone', x: e.windupX, y: e.windupY, radius: 98, life: 2.6, maxLife: 2.6, tickCd: 0.1, damage: Math.round(e.damage * 0.35) });
-      game.effects.push({ type: 'ring', x: e.windupX, y: e.windupY, radius: 14, maxRadius: 98, color: '#52b788', life: 0.32, maxLife: 0.32 });
+      game.hazards.push({ team: 'enemy', kind: 'root_zone', x: e.windupX, y: e.windupY, radius: 100, life: 3.0, maxLife: 3.0, tickCd: 0.35, damage: Math.round(e.damage * 0.45) });
+      game.effects.push({ type: 'ring', x: e.windupX, y: e.windupY, radius: 14, maxRadius: 100, color: '#52b788', life: 0.32, maxLife: 0.32 });
+      if (Math.hypot(p.x - e.windupX, p.y - e.windupY) <= 100 + p.radius) {
+        EC.Entities.damagePlayer(game, Math.round(e.damage * 1.15), e.windupX, e.windupY);
+      }
     } else if (act === 'elem_spikes') {
       EC.Audio.play('build');
       const sp = game.hazards.filter(h => h.team === 'enemy' && h.kind === 'spikes');
@@ -1057,6 +1251,7 @@ EC.AI = (function () {
     spawnSectorEnemies,
     spawnSquadNear,
     spawnChampion,
+    tryDuelistReact,
     updateEnemies
   };
 })();
