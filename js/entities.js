@@ -396,6 +396,7 @@ EC.Entities = (function () {
 
     // Hit enemies
     let hitAny = false;
+    let stagRootHealApplied = false;
     const extraCrit = isPhoenix ? 0.20 : 0;
     for (const e of game.enemies) {
       if (e.dead) continue;
@@ -422,9 +423,11 @@ EC.Entities = (function () {
           stun: (isCounter ? 0.65 : (isThird ? 0.18 : 0)) + extraStun,
           label: isCounter ? 'COUNTER!' : (isRootBonus ? 'ROOTED!' : (cid === 'iron' && isThird ? 'SHOVE!' : null))
         });
-        if (isStag && isRootBonus) {
-          p.hp = Math.min(p.maxHp, p.hp + 4);
-          game.addFloatText(p.x, p.y - 26, '+4', '#52b788', 11);
+        if (isStag && isRootBonus && !stagRootHealApplied) {
+          stagRootHealApplied = true;
+          const rootHeal = Math.max(1, Math.round(4 * (p.scorchTimer > 0 ? 0.60 : 1.0)));
+          p.hp = Math.min(p.maxHp, p.hp + rootHeal);
+          game.addFloatText(p.x, p.y - 26, `+${rootHeal}`, '#52b788', 11);
         }
       }
     }
@@ -819,9 +822,10 @@ EC.Entities = (function () {
   function performSkillQ(game) {
     const p = game.player;
     if (p.cdQ > 0) return false;
-    const skillId = game.save.equippedSkills.q || 'lance';
-    const def = EC.SKILLS[skillId] || EC.SKILLS.lance;
+    const rawSkillId = game.save.equippedSkills.q || 'lance';
     const cid = p.classId || 'fire';
+    const skillId = (game.mode === 'duel' && cid !== game.save.classId) ? 'lance' : rawSkillId;
+    const def = EC.SKILLS[skillId] || EC.SKILLS.lance;
     const ekit = EC.getElementKit(cid);
     const transformed = p.transformTimer > 0 && p.transformType === cid;
     const cdFactor = (1 - p.stats.cdr) * (transformed && cid === 'water' ? 0.60 : (transformed ? 0.75 : 1.0));
@@ -1049,9 +1053,10 @@ EC.Entities = (function () {
   function performSkillE(game) {
     const p = game.player;
     if (p.cdE > 0) return false;
-    const skillId = game.save.equippedSkills.e || 'barrier';
-    const def = EC.SKILLS[skillId] || EC.SKILLS.barrier;
+    const rawSkillId = game.save.equippedSkills.e || 'barrier';
     const cid = p.classId || 'fire';
+    const skillId = (game.mode === 'duel' && rawSkillId === 'turret' && cid !== 'iron') ? 'barrier' : rawSkillId;
+    const def = EC.SKILLS[skillId] || EC.SKILLS.barrier;
     const ekit = EC.getElementKit(cid);
     const transformed = p.transformTimer > 0 && p.transformType === cid;
     const cdFactor = (1 - p.stats.cdr) * (transformed && cid === 'water' ? 0.60 : (transformed ? 0.75 : 1.0));
@@ -1152,8 +1157,8 @@ EC.Entities = (function () {
       // 🌿 WOOD E: Sanctuary Canopy (area reducing damage taken + gentle regen!)
       if (cid === 'wood') {
         EC.Audio.play('barrier');
-        const existingCanopies = game.hazards.filter(h => h.kind === 'sanctuary');
-        if (existingCanopies.length >= 2) existingCanopies[0].life = 0;
+        const existingCanopies = game.hazards.filter(h => h.team === 'player' && h.kind === 'sanctuary');
+        if (existingCanopies.length >= 1) existingCanopies[0].life = 0;
 
         const rad = 120;
         game.hazards.push({
@@ -1291,7 +1296,7 @@ EC.Entities = (function () {
 
     // 4. 🌿 WOOD — BRIAR TREANT
     if (cid === 'wood') {
-      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.22 * healScale));
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.12 * healScale));
       const rad = 165;
       game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 14, maxRadius: rad, color: '#52b788', life: 0.46, maxLife: 0.46 });
       game.spawnParticles(p.x, p.y, '#95d5b2', 26);

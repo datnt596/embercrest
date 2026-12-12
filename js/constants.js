@@ -484,7 +484,7 @@ EC.ACHIEVEMENTS = [
   { id: 'relic_hunter', name: 'Relic Seeker', icon: '💎', desc: 'Discover 4 Ancient Relics.', reward: { wood: 40, iron: 40, shards: 40 } },
   { id: 'quick_winner', name: 'Clash Contender', icon: '🏆', desc: 'Win 3 Quick Clash skirmishes.', reward: { wood: 50, iron: 50, shards: 45 } },
   { id: 'survivor', name: 'Last Stand', icon: '🔥', desc: 'Reach Wave 5 in Endless Survival.', reward: { wood: 60, iron: 60, shards: 50 } },
-  { id: 'duel_champion', name: 'Arena Duelist', icon: '⚔️', desc: 'Win 3 Best-of-3 1v1 Duels.', reward: { wood: 60, iron: 60, shards: 55 } }
+  { id: 'duel_champion', name: 'Elemental Slasher', icon: '⚔️', desc: 'Win 3 Elemental Slash matches (1v1, 3v3, or 5v5).', reward: { wood: 60, iron: 60, shards: 55 } }
 ];
 
 // Five Wu Xing Elemental Classes

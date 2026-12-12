@@ -12,6 +12,9 @@ EC.UI = (function () {
   let newProfileBadge = '🔥';
   let newProfileClass = 'fire';
   let duelDifficulty = 'normal';
+  let duelFormat = '1v1';
+  let duelAlly3 = null;
+  let duelEnemy3 = null;
   let minimapCanvas = null;
   let minimapCtx = null;
   let minimapTick = 0;
@@ -243,7 +246,8 @@ EC.UI = (function () {
     } else if (game.mode === 'survival') {
       el.hudSector.textContent = 'ENDLESS SURVIVAL';
     } else if (game.mode === 'duel') {
-      el.hudSector.textContent = '1V1 DUEL ARENA';
+      const fmt = (game.duel && game.duel.format) ? game.duel.format.toUpperCase() : '1V1';
+      el.hudSector.textContent = `ELEMENTAL SLASH (${fmt})`;
     } else if (game.mode === 'sector_arena' && game.sectorArena) {
       el.hudSector.textContent = `${game.sectorArena.sector.name} ARENA`;
     } else if (game.activeSectorId && game.activeSectorId !== 'camp') {
@@ -255,7 +259,7 @@ EC.UI = (function () {
     el.btnHudQuickClash.textContent = inArena ? 'LEAVE' : 'MODES';
     el.btnHudQuickClash.title = game.mode === 'sector_arena'
       ? 'Leave Arena & return to Overworld'
-      : (inArena ? 'Return to Hearth Camp' : 'Choose Arena Mode (Quick Clash, Endless Survival, 1v1 Duel)');
+      : (inArena ? 'Return to Hearth Camp' : 'Choose Arena Mode (Quick Clash, Endless Survival, Elemental Slash)');
     const pend = s.pendingHarvest.wood + s.pendingHarvest.iron + s.pendingHarvest.shards;
     if (pend > 0 && game.mode === 'frontier') {
       el.hudPendingBadge.classList.remove('hidden');
@@ -271,9 +275,18 @@ EC.UI = (function () {
       el.bossName.textContent = b.name;
       if (b.isElementalDuelist) {
         const surgeTag = b.transformTimer > 0 ? `R FORM ${b.transformTimer.toFixed(1)}s` : `⚡${Math.floor(b.surge || 0)}%`;
-        el.bossTitle.textContent = `${b.title} • ${surgeTag}`;
+        const teamLeft = (game.mode === 'duel' && game.duel && game.duel.teamSize > 1)
+          ? ` • ${game.enemies.filter(x => !x.dead).length}/${game.duel.teamSize} FOES`
+          : '';
+        el.bossTitle.textContent = `${b.title} • ${surgeTag}${teamLeft}`;
       } else {
-        el.bossTitle.textContent = b.phase2 ? `${b.title} • PHASE II` : b.title;
+        const baseTitle = b.phase2 ? `${b.title} • PHASE II` : b.title;
+        if (game.mode === 'survival') {
+          const aliveBosses = game.enemies.filter(x => !x.dead && x.isBoss).length;
+          el.bossTitle.textContent = aliveBosses > 1 ? `${baseTitle} • ${aliveBosses} BOSSES LEFT` : baseTitle;
+        } else {
+          el.bossTitle.textContent = baseTitle;
+        }
       }
       el.bossHpFill.style.width = `${Math.max(0, (b.hp / b.maxHp) * 100)}%`;
       el.bossHpFill.style.background = b.color;
@@ -290,7 +303,7 @@ EC.UI = (function () {
     }
 
     // Quick Clash OR Isolated Sector Arena Stage Bar
-    el.qcBarWrap.classList.toggle('duel-compact', game.mode === 'duel');
+    el.qcBarWrap.classList.toggle('duel-compact', game.mode === 'duel' && (!game.duel || game.duel.teamSize === 1));
     if (game.mode === 'quickclash' && game.quickClash) {
       const qc = game.quickClash;
       el.qcBarWrap.classList.remove('hidden');
@@ -336,11 +349,22 @@ EC.UI = (function () {
       const secs = Math.floor(d.roundElapsed);
       const m = Math.floor(secs / 60);
       const ss = String(secs % 60).padStart(2, '0');
-      const shortName = d.champion.name.replace(/^[^\w]+/, '').split(' ')[0].toUpperCase();
       const dCfg = (EC.Duel && EC.Duel.DIFFICULTIES && EC.Duel.DIFFICULTIES[d.difficulty]) || { label: 'NORMAL' };
       el.qcBarWrap.classList.remove('hidden');
-      el.qcModeTitle.textContent = `⚔️ R${d.round}/${d.maxRounds} • YOU ${d.playerWins}–${d.rivalWins} ${shortName} [${dCfg.label}]`;
       el.qcTimer.textContent = `${m}:${ss}`;
+      if (d.teamSize > 1) {
+        const alliesAlive = (game.player && game.player.hp > 0 ? 1 : 0) + (game.allies ? game.allies.filter(a => !a.dead).length : 0);
+        const foesAlive = game.enemies ? game.enemies.filter(e => !e.dead).length : 0;
+        const allyIcons = (d.allyStatuses || []).map(st => st.alive ? EC.CLASSES[st.classId].icon : '💀').join('');
+        const foeIcons = (d.enemyStatuses || []).map(st => st.alive ? (st.classId ? EC.CLASSES[st.classId].icon : '👑') : '💀').join('');
+        el.qcModeTitle.textContent = `⚔️ ${d.format.toUpperCase()} ${d.boLabel} • R${d.round}/${d.maxRounds} • YOU ${d.playerWins}–${d.rivalWins} FOE [${dCfg.label}]`;
+        el.qcScoreText.textContent = `${allyIcons} (${alliesAlive}/${d.teamSize})  vs  ${foeIcons} (${foesAlive}/${d.teamSize})`;
+        el.qcBarPlayer.style.width = `${(alliesAlive / d.teamSize) * 100}%`;
+        el.qcBarRival.style.width = `${(foesAlive / d.teamSize) * 100}%`;
+      } else {
+        const shortName = d.champion.name.replace(/^[^\w]+/, '').split(' ')[0].toUpperCase();
+        el.qcModeTitle.textContent = `⚔️ 1V1 ${d.boLabel || 'BO3'} • R${d.round}/${d.maxRounds} • YOU ${d.playerWins}–${d.rivalWins} ${shortName} [${dCfg.label}]`;
+      }
     } else if (game.mode === 'sector_arena' && game.sectorArena && !game.activeBoss) {
       const sa = game.sectorArena;
       const alive = game.enemies.filter(e => !e.dead).length;
@@ -409,13 +433,18 @@ EC.UI = (function () {
       el.touchInteract.classList.add('hidden');
     }
 
-    // Action Bar Skills & Cooldowns (element-flavored for Q, Dash/Shift, E & R Beast Transform!)
-    const ekit = EC.getElementKit(s.classId);
-    const qSkill = EC.SKILLS[s.equippedSkills.q || 'lance'] || EC.SKILLS.lance;
-    const eSkill = EC.SKILLS[s.equippedSkills.e || (s.classId === 'iron' ? 'turret' : 'barrier')] || EC.SKILLS.barrier;
+    // Action Bar Skills & Cooldowns (tracks active swapped teammate element in Elemental Slash!)
+    const activeCid = (p && p.classId) || s.classId;
+    const ekit = EC.getElementKit(activeCid);
+    const rawQId = s.equippedSkills.q || 'lance';
+    const rawEId = s.equippedSkills.e || (activeCid === 'iron' ? 'turret' : 'barrier');
+    const effQId = (game.mode === 'duel' && activeCid !== s.classId) ? 'lance' : rawQId;
+    const effEId = (game.mode === 'duel' && rawEId === 'turret' && activeCid !== 'iron') ? 'barrier' : rawEId;
+    const qSkill = EC.SKILLS[effQId] || EC.SKILLS.lance;
+    const eSkill = EC.SKILLS[effEId] || EC.SKILLS.barrier;
     const qDisplayIcon = qSkill.id === 'lance' ? ekit.ballIcon : qSkill.icon;
     const qDisplayName = qSkill.id === 'lance' ? (ekit.ballShort || ekit.ballName) : qSkill.name.split(' ')[0];
-    const isElemE = eSkill.id === 'barrier' || (s.classId === 'iron' && eSkill.id === 'turret');
+    const isElemE = eSkill.id === 'barrier' || (activeCid === 'iron' && eSkill.id === 'turret');
     const eDisplayIcon = isElemE ? ekit.shieldIcon : eSkill.icon;
     const eDisplayName = isElemE ? (ekit.shieldShort || ekit.shieldName.split(' ')[0]) : eSkill.name.split(' ')[0];
     el.qIcon.textContent = qDisplayIcon;
@@ -442,7 +471,7 @@ EC.UI = (function () {
     if (el.touchDash) el.touchDash.textContent = p.dashCd > 0 ? p.dashCd.toFixed(1) : (ekit.dashIcon || '💨');
 
     // R Beast Transformation Bar
-    const clsDef = EC.getClassDef(s.classId);
+    const clsDef = EC.getClassDef(activeCid);
     const ultIconEl = el.btnSkillR && el.btnSkillR.querySelector('.skill-ico');
     if (ultIconEl) ultIconEl.textContent = clsDef.ultIcon || '🔥';
     if (el.btnSkillR) el.btnSkillR.title = `${clsDef.ultName} Elemental Form (R) — ${clsDef.ultText}`;
@@ -573,9 +602,20 @@ EC.UI = (function () {
     // Enemies
     for (const e of game.enemies) {
       if (e.dead) continue;
-      ctx.fillStyle = e.isBoss ? '#ffd166' : (e.kind === 'rival' ? '#ff4d6d' : '#e63946');
+      ctx.fillStyle = (game.mode === 'duel' && game.duel && game.duel.teamSize > 1)
+        ? '#ff4d6d'
+        : (e.isBoss ? '#ffd166' : (e.kind === 'rival' ? '#ff4d6d' : '#e63946'));
       const r = e.isBoss ? 4 : 2;
       ctx.fillRect(e.x * sx - r / 2, e.y * sy - r / 2, r, r);
+    }
+
+    // Allies (3v3 / 5v5 Elemental Slash)
+    if (game.allies && game.allies.length > 0) {
+      ctx.fillStyle = '#4cc9f0';
+      for (const a of game.allies) {
+        if (a.dead) continue;
+        ctx.fillRect(a.x * sx - 2, a.y * sy - 2, 4, 4);
+      }
     }
 
     // Player dot
@@ -754,7 +794,7 @@ EC.UI = (function () {
         <div><span>Perfect Dodges</span><b>${s.stats.perfectDodges || 0}</b></div>
         <div><span>Quick Clashes Won</span><b>${s.stats.quickClashesWon || 0}</b></div>
         <div><span>Best Survival Wave</span><b>W${s.stats.bestSurvivalWave || 0}</b></div>
-        <div><span>1v1 Duels Won</span><b>${s.stats.duelsWon || 0}</b></div>
+        <div><span>Elemental Slash Wins</span><b>${s.stats.duelsWon || 0}</b></div>
       </div>`;
 
       html += `<h3 class="section-heading">👑 Rival Champions</h3><div class="card-grid">`;
@@ -1452,8 +1492,8 @@ EC.UI = (function () {
         </button>
         <button class="mode-choice-card" id="btnPickDuel">
           <span class="mode-choice-icon">⚔️</span>
-          <span class="mode-choice-name">1V1 DUEL</span>
-          <span class="mode-choice-desc">Best-of-3 pure showdown against any Rival Champion.</span>
+          <span class="mode-choice-name">ELEMENTAL SLASH</span>
+          <span class="mode-choice-desc">1v1 (BO3), 3v3 (BO5) &amp; 5v5 Full Elements (BO7) with teamplay &amp; tag swap.</span>
           <span class="mode-choice-stat">WINS: ${s.stats.duelsWon || 0} • STREAK: ${s.stats.duelWinStreak || 0}</span>
         </button>
       </div>
@@ -1470,16 +1510,17 @@ EC.UI = (function () {
   // --- ENDLESS SURVIVAL STAGE & WAVE PICKER ---
   function showSurvivalPicker(game, initOpts = {}) {
     el.summaryOverlay.classList.remove('hidden');
-    let pickedWave = Math.max(1, Math.min(50, Math.floor(initOpts.startWave || 1)));
+    let pickedWave = Math.max(1, Math.min(100, Math.floor(initOpts.startWave || 1)));
     let pickedStage = initOpts.stageId || 'wastes';
-    const presets = [1, 3, 5, 7, 10, 12, 15, 20];
+    const presets = [1, 5, 10, 60, 70, 80, 90, 100];
 
     function renderSurvivalPicker() {
       const pv = EC.Survival.wavePreview(pickedWave);
       const stg = EC.Survival.STAGES.find(x => x.id === pickedStage) || EC.Survival.STAGES[0];
+      const sizeTag = pv.arenaSize && pv.arenaSize.tier > 0 ? ` • ${pv.arenaSize.label} Arena (${pv.arenaSize.w}×${pv.arenaSize.h})` : '';
       const waveNote = pv.isBoss
-        ? `💀 BOSS STAGE ${pv.wave}: ${pv.bossName} + ${pv.count - 1} minions (Tier ${pv.tier})`
-        : `🔥 STAGE ${pv.wave}: ${pv.count} Hostiles incoming (Tier ${pv.tier})`;
+        ? `💀 BOSS STAGE ${pv.wave}: ${pv.bossCount > 1 ? `${pv.bossCount} Bosses (${pv.bossName})` : pv.bossName} + ${pv.count - pv.bossCount} minions (${pv.count} total, Tier ${pv.tier})${sizeTag}`
+        : `🔥 STAGE ${pv.wave}: ${pv.count} Hostiles incoming (Tier ${pv.tier})${sizeTag}`;
 
       el.summaryContent.innerHTML = `
         <div class="summary-badge win">🔥 SURVIVAL — SELECT STAGE</div>
@@ -1487,17 +1528,23 @@ EC.UI = (function () {
 
         <div class="section-heading" style="margin-top:8px">STARTING WAVE / STAGE</div>
         <div class="class-mini-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:10px">
-          ${presets.map(w => `
+          ${presets.map(w => {
+            const pvw = EC.Survival.wavePreview(w);
+            const roleTxt = pvw.isBoss
+              ? (pvw.bossCount > 1 ? `${pvw.bossCount} BOSS${w === 100 ? ' • 1K' : ''}` : '1 BOSS')
+              : `${pvw.count} foes`;
+            return `
             <button type="button" class="class-mini-btn ${w === pickedWave ? 'selected' : ''}" data-sv-wave="${w}" style="--cls-col:${w % 5 === 0 ? '#e63946' : '#ff9f1c'}">
               <span class="cm-ico">${w % 5 === 0 ? '💀' : '🔥'}</span>
               <span class="cm-name">Stage ${w}</span>
-              <span class="cm-role">${w % 5 === 0 ? 'BOSS' : `${EC.Survival.wavePreview(w).count} foes`}</span>
+              <span class="cm-role">${roleTxt}</span>
             </button>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
         <div class="profile-create-row" style="justify-content:center;margin-bottom:10px">
-          <span style="font-size:12px;opacity:.85">Custom Stage (1–50):</span>
-          <input type="number" id="inpSvWave" class="profile-input" min="1" max="50" value="${pickedWave}" style="max-width:90px;text-align:center" />
+          <span style="font-size:12px;opacity:.85">Custom Stage (1–100):</span>
+          <input type="number" id="inpSvWave" class="profile-input" min="1" max="100" value="${pickedWave}" style="max-width:90px;text-align:center" />
         </div>
         <div class="class-mini-desc" style="margin-bottom:12px;color:${pv.isBoss ? '#ff758f' : '#ffd166'}">${waveNote}</div>
 
@@ -1536,12 +1583,12 @@ EC.UI = (function () {
       const inp = $('inpSvWave');
       if (inp) {
         inp.onchange = () => {
-          pickedWave = Math.max(1, Math.min(50, Math.floor(Number(inp.value) || 1)));
+          pickedWave = Math.max(1, Math.min(100, Math.floor(Number(inp.value) || 1)));
           renderSurvivalPicker();
         };
       }
       $('btnStartSelectedSurvival').onclick = () => {
-        const curVal = inp ? Math.max(1, Math.min(50, Math.floor(Number(inp.value) || pickedWave))) : pickedWave;
+        const curVal = inp ? Math.max(1, Math.min(100, Math.floor(Number(inp.value) || pickedWave))) : pickedWave;
         EC.Audio.play('beacon');
         game.startSurvival({ startWave: curVal, stageId: pickedStage });
       };
@@ -1554,19 +1601,50 @@ EC.UI = (function () {
     renderSurvivalPicker();
   }
 
-  // --- 1V1 DUEL OPPONENT PICKER (ELEMENT VS ELEMENT + RIVAL CHAMPIONS) ---
-  function showDuelPicker(game) {
+  // --- ELEMENTAL SLASH PICKER (1v1 BO3 • 3v3 BO5 • 5v5 FULL ELEMENTS BO7) ---
+  function showDuelPicker(game, initFormat = null) {
     el.summaryOverlay.classList.remove('hidden');
+    if (initFormat && EC.Duel.FORMATS && EC.Duel.FORMATS[initFormat]) {
+      duelFormat = initFormat;
+    }
+
+    function ensure3v3Rosters(myLead) {
+      if (!Array.isArray(duelAlly3) || duelAlly3.length !== 3 || duelAlly3[0] !== myLead) {
+        const prevOthers = Array.isArray(duelAlly3) ? duelAlly3.filter(c => c !== myLead && EC.CLASSES[c]) : [];
+        duelAlly3 = [myLead, ...prevOthers].slice(0, 3);
+        if (duelAlly3.length < 3) {
+          const fill = EC.Duel.buildDistinctRoster(myLead, 3, prevOthers.length === 0);
+          for (const c of fill) if (!duelAlly3.includes(c) && duelAlly3.length < 3) duelAlly3.push(c);
+        }
+      }
+      if (!Array.isArray(duelEnemy3) || duelEnemy3.length !== 3) {
+        const randLead = EC.CLASS_ORDER[Math.floor(Math.random() * EC.CLASS_ORDER.length)];
+        duelEnemy3 = EC.Duel.buildDistinctRoster(randLead, 3, true);
+      }
+    }
 
     function renderDuelPicker() {
       const s = game.save;
       const myCls = EC.getClassDef(s.classId);
+      const fmt = (EC.Duel.FORMATS && EC.Duel.FORMATS[duelFormat]) || EC.Duel.FORMATS['1v1'];
+      const curDiff = EC.Duel.DIFFICULTIES[duelDifficulty] || EC.Duel.DIFFICULTIES.normal;
+      ensure3v3Rosters(s.classId);
+
+      const formatButtons = (EC.Duel.FORMAT_ORDER || ['1v1', '3v3', '5v5']).map(fid => {
+        const f = EC.Duel.FORMATS[fid];
+        return `<button type="button" class="class-mini-btn ${fid === duelFormat ? 'selected' : ''}" data-duel-fmt="${fid}" style="--cls-col:${f.color}">
+          <span class="cm-ico">${f.icon}</span>
+          <span class="cm-name">${f.label}</span>
+          <span class="cm-role">${f.boLabel}${fid === '5v5' ? ' FULL' : ''}</span>
+        </button>`;
+      }).join('');
+
       const elemButtons = EC.CLASS_ORDER.map(cid => {
         const c = EC.CLASSES[cid];
         return `<button type="button" class="class-mini-btn ${cid === s.classId ? 'selected' : ''}" data-duel-my-elem="${cid}" style="--cls-col:${c.color}">
           <span class="cm-ico">${c.icon}</span>
           <span class="cm-name">${c.element}</span>
-          <span class="cm-role">${cid === s.classId ? 'YOU' : c.role.split(' ')[0]}</span>
+          <span class="cm-role">${cid === s.classId ? 'LEAD' : c.role.split(' ')[0]}</span>
         </button>`;
       }).join('');
 
@@ -1578,49 +1656,111 @@ EC.UI = (function () {
           <span class="cm-role">${Math.round(dc.reactChance * 100)}% react</span>
         </button>`;
       }).join('');
-      const curDiff = EC.Duel.DIFFICULTIES[duelDifficulty] || EC.Duel.DIFFICULTIES.normal;
 
-      const oppElemButtons = EC.CLASS_ORDER.map(cid => {
-        const c = EC.CLASSES[cid];
-        return `<button type="button" class="class-mini-btn" data-duel-champ="elem_${cid}" style="--cls-col:${c.color}">
-          <span class="cm-ico">${c.icon}</span>
-          <span class="cm-name">VS ${c.element}</span>
-          <span class="cm-role">${c.ultIcon} ${c.ultName.split(' ').pop()}</span>
-        </button>`;
-      }).join('');
-
-      const cardsHtml = EC.Duel.CHAMPION_IDS.map((id, idx) => {
-        const ch = EC.CHAMPIONS[id];
-        return `<button class="duel-opp-card" data-duel-champ="${id}">
-          <div class="duel-opp-head">
-            <span class="duel-opp-name" style="color:${ch.color}">${ch.name}</span>
-            <span class="duel-opp-tier">TIER ${idx + 1}</span>
+      let modeBodyHtml = '';
+      if (duelFormat === '1v1') {
+        const oppElemButtons = EC.CLASS_ORDER.map(cid => {
+          const c = EC.CLASSES[cid];
+          return `<button type="button" class="class-mini-btn" data-duel-champ="elem_${cid}" style="--cls-col:${c.color}">
+            <span class="cm-ico">${c.icon}</span>
+            <span class="cm-name">VS ${c.element}</span>
+            <span class="cm-role">${c.ultIcon} ${c.ultName.split(' ').pop()}</span>
+          </button>`;
+        }).join('');
+        const cardsHtml = EC.Duel.CHAMPION_IDS.map((id, idx) => {
+          const ch = EC.CHAMPIONS[id];
+          return `<button class="duel-opp-card" data-duel-champ="${id}">
+            <div class="duel-opp-head">
+              <span class="duel-opp-name" style="color:${ch.color}">${ch.name}</span>
+              <span class="duel-opp-tier">TIER ${idx + 1}</span>
+            </div>
+            <div class="duel-opp-meta">${ch.title} • ${ch.hp} HP</div>
+          </button>`;
+        }).join('');
+        modeBodyHtml = `
+          <div class="section-heading" style="margin-top:0">4. FIGHT AN ELEMENTAL WARDEN (CLICK TO START BO3)</div>
+          <div class="class-mini-grid" style="margin-bottom:10px">${oppElemButtons}</div>
+          <div class="section-heading" style="margin-top:0">OR DUEL A RIVAL CHAMPION</div>
+          <div class="duel-roster-grid">${cardsHtml}</div>
+          <div class="summary-actions">
+            <button class="btn-duel" id="btnDuelRandomElem">🎲 RANDOM ELEMENTAL 1V1 (${curDiff.label})</button>
+            <button class="btn-secondary" id="btnCloseDuelPicker">BACK</button>
           </div>
-          <div class="duel-opp-meta">${ch.title} • ${ch.hp} HP</div>
-        </button>`;
-      }).join('');
+        `;
+      } else if (duelFormat === '3v3') {
+        const allyPickHtml = EC.CLASS_ORDER.map(cid => {
+          const c = EC.CLASSES[cid];
+          const isLead = cid === s.classId;
+          const picked = duelAlly3.includes(cid);
+          return `<button type="button" class="class-mini-btn ${picked ? 'selected' : ''}" data-ally3="${cid}" style="--cls-col:${isLead ? '#ffd166' : '#4cc9f0'};${isLead ? 'opacity:0.95' : ''}">
+            <span class="cm-ico">${c.icon}</span>
+            <span class="cm-name">${c.element}</span>
+            <span class="cm-role">${isLead ? 'YOU' : (picked ? 'ALLY' : 'PICK')}</span>
+          </button>`;
+        }).join('');
+        const enemyPickHtml = EC.CLASS_ORDER.map(cid => {
+          const c = EC.CLASSES[cid];
+          const picked = duelEnemy3.includes(cid);
+          return `<button type="button" class="class-mini-btn ${picked ? 'selected' : ''}" data-enemy3="${cid}" style="--cls-col:#ff4d6d">
+            <span class="cm-ico">${c.icon}</span>
+            <span class="cm-name">${c.element}</span>
+            <span class="cm-role">${picked ? 'FOE' : 'PICK'}</span>
+          </button>`;
+        }).join('');
+        modeBodyHtml = `
+          <div class="section-heading" style="margin-top:0">4. YOUR 3V3 SQUAD (${duelAlly3.map(c => EC.CLASSES[c].icon).join(' ')} — CLICK 2 ALLIES TO CUSTOMIZE)</div>
+          <div class="class-mini-grid" style="margin-bottom:8px">${allyPickHtml}</div>
+          <div class="section-heading" style="margin-top:0">5. ENEMY 3V3 SQUAD (${duelEnemy3.map(c => EC.CLASSES[c].icon).join(' ')} — CLICK 3 FOES TO CUSTOMIZE)</div>
+          <div class="class-mini-grid" style="margin-bottom:10px">${enemyPickHtml}</div>
+          <div class="class-mini-desc" style="margin-bottom:12px;color:#90e0ef">🛡️ <b>BO5 Squad Clash (First to 3):</b> Team synergy active! If KO'd, you automatically swap into a surviving teammate.</div>
+          <div class="summary-actions">
+            <button class="btn-duel" id="btnStartTeamSlash">🛡️ START 3V3 CLASH (BO5)</button>
+            <button class="btn-primary" id="btnShuffle3v3">🎲 SHUFFLE SQUADS</button>
+            <button class="btn-secondary" id="btnCloseDuelPicker">BACK</button>
+          </div>
+        `;
+      } else {
+        const fullOrder = EC.Duel.buildDistinctRoster(s.classId, 5, false);
+        const lineupStr = fullOrder.map((c, idx) => `${EC.CLASSES[c].icon} ${EC.CLASSES[c].element}${idx === 0 ? ' (YOU)' : ''}`).join(' • ');
+        modeBodyHtml = `
+          <div class="class-mini-desc" style="margin-bottom:10px;color:#ffd166">
+            🌟 <b>5V5 FULL ELEMENTS (BO7 — FIRST TO 4 WINS)</b><br/>
+            <b>YOUR TEAM:</b> ${lineupStr}<br/>
+            <b>ENEMY TEAM:</b> 🔥 Fire • 💧 Water • ⛰️ Earth • 🌿 Wood • ⚙️ Iron
+          </div>
+          <div class="class-mini-desc" style="margin-bottom:14px;color:#b7e4c7">
+            All 5 Wu Xing elements clash at once in a grand colosseum! Wood Canopy heals allies, Earth Walls shield your team, Fire Scorch melts enemy sustain—and if you fall, you instantly tag-swap into a surviving teammate.
+          </div>
+          <div class="summary-actions">
+            <button class="btn-duel" id="btnStartTeamSlash">🌟 START 5V5 FULL ELEMENTS (BO7)</button>
+            <button class="btn-secondary" id="btnCloseDuelPicker">BACK</button>
+          </div>
+        `;
+      }
 
       el.summaryContent.innerHTML = `
-        <div class="summary-badge win">⚔️ 1V1 DUEL — ELEMENT MATCHUPS</div>
-        <div class="summary-mode">BEST OF 3 • WINS: ${s.stats.duelsWon || 0} • STREAK: ${s.stats.duelWinStreak || 0}</div>
+        <div class="summary-badge win">⚔️ ELEMENTAL SLASH — ${fmt.label} (${fmt.boLabel})</div>
+        <div class="summary-mode">${fmt.desc.toUpperCase()} • WINS: ${s.stats.duelsWon || 0} • STREAK: ${s.stats.duelWinStreak || 0}</div>
 
-        <div class="section-heading" style="margin-top:6px">1. YOUR ELEMENT (${myCls.icon} ${myCls.element.toUpperCase()})</div>
+        <div class="section-heading" style="margin-top:6px">1. FORMAT (1V1 BO3 • 3V3 BO5 • 5V5 BO7)</div>
+        <div class="class-mini-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:8px">${formatButtons}</div>
+
+        <div class="section-heading" style="margin-top:0">2. YOUR LEAD ELEMENT (${myCls.icon} ${myCls.element.toUpperCase()})</div>
         <div class="class-mini-grid" style="margin-bottom:8px">${elemButtons}</div>
 
-        <div class="section-heading" style="margin-top:0">2. AI DIFFICULTY (${curDiff.icon} ${curDiff.label} — ${curDiff.desc})</div>
+        <div class="section-heading" style="margin-top:0">3. AI DIFFICULTY (${curDiff.icon} ${curDiff.label} — ${curDiff.desc})</div>
         <div class="class-mini-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:10px">${diffButtons}</div>
 
-        <div class="section-heading" style="margin-top:0">3. FIGHT AN ELEMENTAL WARDEN (CLICK TO START)</div>
-        <div class="class-mini-grid" style="margin-bottom:12px">${oppElemButtons}</div>
-
-        <div class="section-heading" style="margin-top:0">OR DUEL A RIVAL CHAMPION</div>
-        <div class="duel-roster-grid">${cardsHtml}</div>
-        <div class="summary-actions">
-          <button class="btn-duel" id="btnDuelRandomElem">🎲 RANDOM ELEMENTAL 1V1 (${curDiff.label})</button>
-          <button class="btn-secondary" id="btnCloseDuelPicker">BACK</button>
-        </div>
+        ${modeBodyHtml}
       `;
 
+      el.summaryContent.querySelectorAll('[data-duel-fmt]').forEach(btn => {
+        btn.onclick = () => {
+          EC.Audio.play('ui');
+          duelFormat = btn.dataset.duelFmt;
+          renderDuelPicker();
+        };
+      });
       el.summaryContent.querySelectorAll('[data-duel-my-elem]').forEach(btn => {
         btn.onclick = () => {
           EC.Audio.play('ui');
@@ -1635,17 +1775,80 @@ EC.UI = (function () {
           renderDuelPicker();
         };
       });
+      el.summaryContent.querySelectorAll('[data-ally3]').forEach(btn => {
+        btn.onclick = () => {
+          const cid = btn.dataset.ally3;
+          if (cid === s.classId) return; // Lead element always stays on your squad
+          EC.Audio.play('ui');
+          if (duelAlly3.includes(cid)) {
+            // Swap out for an unpicked distinct element so team always stays 3 distinct elements
+            const alt = EC.CLASS_ORDER.find(c => !duelAlly3.includes(c));
+            if (alt) duelAlly3 = duelAlly3.map(c => (c === cid ? alt : c));
+          } else {
+            // Replace the 2nd ally slot (rotate slots 1 and 2)
+            duelAlly3 = [s.classId, duelAlly3[2], cid];
+          }
+          renderDuelPicker();
+        };
+      });
+      el.summaryContent.querySelectorAll('[data-enemy3]').forEach(btn => {
+        btn.onclick = () => {
+          const cid = btn.dataset.enemy3;
+          EC.Audio.play('ui');
+          if (duelEnemy3.includes(cid)) {
+            const alt = EC.CLASS_ORDER.find(c => !duelEnemy3.includes(c));
+            if (alt) duelEnemy3 = duelEnemy3.map(c => (c === cid ? alt : c));
+          } else {
+            duelEnemy3 = [duelEnemy3[1], duelEnemy3[2], cid];
+          }
+          renderDuelPicker();
+        };
+      });
       el.summaryContent.querySelectorAll('[data-duel-champ]').forEach(btn => {
         btn.onclick = () => {
           EC.Audio.play('beacon');
-          game.startDuel(btn.dataset.duelChamp, duelDifficulty);
+          game.startDuel({ format: '1v1', championId: btn.dataset.duelChamp, difficulty: duelDifficulty });
         };
       });
-      $('btnDuelRandomElem').onclick = () => {
-        EC.Audio.play('beacon');
-        const pick = EC.CLASS_ORDER[Math.floor(Math.random() * EC.CLASS_ORDER.length)];
-        game.startDuel(`elem_${pick}`, duelDifficulty);
-      };
+      const btnRand = $('btnDuelRandomElem');
+      if (btnRand) {
+        btnRand.onclick = () => {
+          EC.Audio.play('beacon');
+          const pick = EC.CLASS_ORDER[Math.floor(Math.random() * EC.CLASS_ORDER.length)];
+          game.startDuel({ format: '1v1', championId: `elem_${pick}`, difficulty: duelDifficulty });
+        };
+      }
+      const btnShuf = $('btnShuffle3v3');
+      if (btnShuf) {
+        btnShuf.onclick = () => {
+          EC.Audio.play('ui');
+          duelAlly3 = EC.Duel.buildDistinctRoster(s.classId, 3, true);
+          const randLead = EC.CLASS_ORDER[Math.floor(Math.random() * EC.CLASS_ORDER.length)];
+          duelEnemy3 = EC.Duel.buildDistinctRoster(randLead, 3, true);
+          renderDuelPicker();
+        };
+      }
+      const btnStartTeam = $('btnStartTeamSlash');
+      if (btnStartTeam) {
+        btnStartTeam.onclick = () => {
+          EC.Audio.play('beacon');
+          if (duelFormat === '5v5') {
+            game.startDuel({
+              format: '5v5',
+              difficulty: duelDifficulty,
+              allyRoster: EC.Duel.buildDistinctRoster(s.classId, 5, false),
+              enemyRoster: EC.CLASS_ORDER.slice()
+            });
+          } else {
+            game.startDuel({
+              format: '3v3',
+              difficulty: duelDifficulty,
+              allyRoster: duelAlly3.slice(),
+              enemyRoster: duelEnemy3.slice()
+            });
+          }
+        };
+      }
       $('btnCloseDuelPicker').onclick = () => { EC.Audio.play('ui'); hideSummary(); };
     }
 
@@ -1690,7 +1893,7 @@ EC.UI = (function () {
     $('btnSurvivalTitle').onclick = () => { EC.Audio.play('ui'); game.returnToTitleAndSave(); };
   }
 
-  // --- 1V1 DUEL SUMMARY ---
+  // --- ELEMENTAL SLASH SUMMARY ---
   function showDuelSummary(game, info) {
     el.summaryOverlay.classList.remove('hidden');
     const passiveLine = (info.passive.wood + info.passive.iron + info.passive.shards > 0)
@@ -1699,14 +1902,20 @@ EC.UI = (function () {
 
     const diffKey = info.difficulty || duelDifficulty || 'normal';
     const diffCfg = (EC.Duel && EC.Duel.DIFFICULTIES && EC.Duel.DIFFICULTIES[diffKey]) || { label: 'NORMAL' };
+    const fmtLabel = (info.format || '1v1').toUpperCase();
+    const boLabel = info.boLabel || 'BO3';
+    const isTeam = (info.teamSize || 1) > 1;
+    const matchTitle = isTeam
+      ? `${fmtLabel} ${boLabel} [${diffCfg.label}] • SCORE ${info.playerWins} - ${info.rivalWins} • ${info.durationSec}S`
+      : `VS ${info.champion.name.toUpperCase()} [${diffCfg.label}] • SCORE ${info.playerWins} - ${info.rivalWins} • ${info.durationSec}S`;
 
     el.summaryContent.innerHTML = `
-      <div class="summary-badge ${info.won ? 'win' : 'draw'}">${info.won ? '1V1 VICTORY!' : 'DEFEATED'}</div>
-      <div class="summary-mode">VS ${info.champion.name.toUpperCase()} [${diffCfg.label}] • SCORE ${info.playerWins} - ${info.rivalWins} • ${info.durationSec}S</div>
+      <div class="summary-badge ${info.won ? 'win' : 'draw'}">${info.won ? `${fmtLabel} VICTORY!` : `${fmtLabel} DEFEATED`}</div>
+      <div class="summary-mode">${matchTitle}</div>
       <div class="summary-stats">
-        <div><span>ROUNDS</span><b>${info.playerWins} - ${info.rivalWins}</b></div>
-        <div><span>DODGES</span><b>${info.perfectDodges}</b></div>
-        <div><span>STREAK</span><b>${info.winStreak} (BEST ${info.bestStreak})</b></div>
+        <div><span>ROUNDS (${boLabel})</span><b>${info.playerWins} - ${info.rivalWins}</b></div>
+        <div><span>${isTeam ? 'TEAM KOs' : 'DODGES'}</span><b>${isTeam ? (info.teamKills || 0) : info.perfectDodges}</b></div>
+        <div><span>${isTeam ? 'TAG SWAPS' : 'STREAK'}</span><b>${isTeam ? (info.swapsUsed || 0) : `${info.winStreak} (BEST ${info.bestStreak})`}</b></div>
         <div><span>XP GAINED</span><b>+${info.reward.xp}</b></div>
       </div>
       <div class="summary-rewards">
@@ -1717,14 +1926,17 @@ EC.UI = (function () {
       ${passiveLine}
       <p class="summary-note">Rewards banked to your Frontier save.</p>
       <div class="summary-actions">
-        <button class="btn-duel" id="btnDuelRematch">⚔️ REMATCH ${info.champion.name.split(' ')[0].toUpperCase()}</button>
-        <button class="btn-primary" id="btnDuelChangeOpp">CHANGE OPPONENT</button>
+        <button class="btn-duel" id="btnDuelRematch">⚔️ REMATCH ${fmtLabel}</button>
+        <button class="btn-primary" id="btnDuelChangeOpp">CHANGE FORMAT / SQUAD</button>
         <button class="btn-secondary" id="btnDuelCamp">RETURN TO HEARTH CAMP</button>
       </div>
     `;
 
-    $('btnDuelRematch').onclick = () => { EC.Audio.play('ui'); game.startDuel(info.champion.id, diffKey); };
-    $('btnDuelChangeOpp').onclick = () => { EC.Audio.play('ui'); showDuelPicker(game); };
+    $('btnDuelRematch').onclick = () => {
+      EC.Audio.play('ui');
+      game.startDuel(info.matchOpts || { format: info.format || '1v1', championId: info.champion.id, difficulty: diffKey });
+    };
+    $('btnDuelChangeOpp').onclick = () => { EC.Audio.play('ui'); showDuelPicker(game, info.format || '1v1'); };
     $('btnDuelCamp').onclick = () => { EC.Audio.play('ui'); game.returnToCamp(); };
   }
 

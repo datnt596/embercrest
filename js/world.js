@@ -478,15 +478,16 @@ EC.World = (function () {
     });
   }
 
-  // Endless Survival Arena (42x32 tiles — selectable stage biomes & layouts!)
-  function createSurvivalWorld(stageId = 'wastes') {
-    const W = 42;
-    const H = 32;
+  // Endless Survival Arena (expandable from 42x32 up to 96x74 tiles — selectable stage biomes & layouts!)
+  function createSurvivalWorld(stageId = 'wastes', sizeOpts = null) {
+    const W = (sizeOpts && sizeOpts.w) ? sizeOpts.w : 42;
+    const H = (sizeOpts && sizeOpts.h) ? sizeOpts.h : 32;
+    const arenaTier = (sizeOpts && sizeOpts.tier != null) ? sizeOpts.tier : 0;
     const T = EC.TILE_SIZE;
     const tiles = new Uint8Array(W * H);
     const variants = new Uint8Array(W * H);
     const seedMap = { meadow: 11203, ruins: 22409, quarry: 33617, wastes: 55219, bastion: 77813 };
-    const rng = mulberry32(seedMap[stageId] || 55219);
+    const rng = mulberry32((seedMap[stageId] || 55219) + W * 31 + H * 17);
 
     const setTile = (tx, ty, id) => {
       if (tx < 0 || ty < 0 || tx >= W || ty >= H) return;
@@ -505,6 +506,8 @@ EC.World = (function () {
       bastion: EC.TILES.WALL_BASTION
     };
     const wallTile = wallMap[stageId] || EC.TILES.WALL_BASTION;
+    const centerRadius = Math.max(6.2, Math.min(W, H) * 0.19);
+    const pathHalf = Math.max(1.2, Math.min(2.2, Math.min(W, H) * 0.035));
 
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
@@ -513,9 +516,9 @@ EC.World = (function () {
           setTile(x, y, wallTile);
         } else {
           const dCenter = dist(x, y, W / 2, H / 2);
-          if (dCenter < 6.2) {
+          if (dCenter < centerRadius) {
             setTile(x, y, EC.TILES.ARENA_FLOOR);
-          } else if (Math.abs(x - W / 2) <= 1.2 || Math.abs(y - H / 2) <= 1.2) {
+          } else if (Math.abs(x - W / 2) <= pathHalf || Math.abs(y - H / 2) <= pathHalf) {
             setTile(x, y, EC.TILES.PATH);
           } else if (stageId === 'meadow') {
             setTile(x, y, rng() < 0.08 ? EC.TILES.FLOWERS : EC.TILES.GRASS);
@@ -532,29 +535,44 @@ EC.World = (function () {
       }
     }
 
-    // Distinct cover layouts per Survival stage
+    // Distinct cover layouts per Survival stage (scaled proportionally to arena size)
+    const lx = Math.round(W * 0.27);
+    const rx = W - 1 - lx;
+    const ty = Math.round(H * 0.29);
+    const by = H - 1 - ty;
+    const cx = Math.floor(W / 2);
+    const cy = Math.floor(H / 2);
+
     if (stageId === 'ruins') {
       // Twin flooded pools + inner pillars
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          setTile(12 + dx, 15 + dy, EC.TILES.WATER);
-          setTile(29 + dx, 15 + dy, EC.TILES.WATER);
+      const poolR = W >= 70 ? 2 : 1;
+      for (let dy = -poolR; dy <= poolR; dy++) {
+        for (let dx = -poolR; dx <= poolR; dx++) {
+          setTile(lx + dx, cy + dy, EC.TILES.WATER);
+          setTile(rx + dx, cy + dy, EC.TILES.WATER);
         }
       }
-      [[15, 9], [26, 9], [15, 22], [26, 22]].forEach(([px, py]) => setTile(px, py, EC.TILES.WALL_STONE));
+      const pxL = Math.round(W * 0.36);
+      const pxR = W - 1 - pxL;
+      [[pxL, ty], [pxR, ty], [pxL, by], [pxR, by]].forEach(([px, py]) => setTile(px, py, EC.TILES.WALL_STONE));
     } else if (stageId === 'bastion') {
       // Twin fortress flank walls
-      for (let x = 11; x <= 15; x++) { setTile(x, 10, wallTile); setTile(x, 21, wallTile); }
-      for (let x = 26; x <= 30; x++) { setTile(x, 10, wallTile); setTile(x, 21, wallTile); }
+      const wallSpan = Math.max(4, Math.round(W * 0.11));
+      for (let i = 0; i <= wallSpan; i++) {
+        setTile(lx + i, ty, wallTile);
+        setTile(lx + i, by, wallTile);
+        setTile(rx - i, ty, wallTile);
+        setTile(rx - i, by, wallTile);
+      }
     } else if (stageId === 'meadow') {
       // Open glade with light corner cover
-      [[10, 9], [31, 9], [10, 22], [31, 22]].forEach(([px, py]) => setTile(px, py, EC.TILES.WALL_STONE));
+      [[lx, ty], [rx, ty], [lx, by], [rx, by]].forEach(([px, py]) => setTile(px, py, EC.TILES.WALL_STONE));
     } else {
       const pillars = [
-        [11, 9], [12, 9], [11, 10],
-        [29, 9], [30, 9], [30, 10],
-        [11, 21], [11, 22], [12, 22],
-        [30, 21], [29, 22], [30, 22]
+        [lx, ty], [lx + 1, ty], [lx, ty + 1],
+        [rx, ty], [rx - 1, ty], [rx, ty + 1],
+        [lx, by], [lx + 1, by], [lx, by - 1],
+        [rx, by], [rx - 1, by], [rx, by - 1]
       ];
       for (const [px, py] of pillars) setTile(px, py, wallTile);
     }
@@ -563,18 +581,24 @@ EC.World = (function () {
       id: 'wastes', name: 'Cinder Wastes', subtitle: 'Horde Colosseum', color: '#e63946', tier: 3
     };
 
+    const lanX1 = Math.round(W * 0.36);
+    const lanX2 = W - lanX1;
+    const lanY1 = Math.round(H * 0.37);
+    const lanY2 = H - lanY1;
+
     return buildStaticChunks({
       mode: 'survival',
       stageId,
+      arenaTier,
       width: W,
       height: H,
       tiles,
       variants,
       lanterns: [
-        { x: 15 * T, y: 12 * T, sectorId: 'clash' },
-        { x: 27 * T, y: 12 * T, sectorId: 'clash' },
-        { x: 15 * T, y: 20 * T, sectorId: 'clash' },
-        { x: 27 * T, y: 20 * T, sectorId: 'clash' }
+        { x: lanX1 * T, y: lanY1 * T, sectorId: 'clash' },
+        { x: lanX2 * T, y: lanY1 * T, sectorId: 'clash' },
+        { x: lanX1 * T, y: lanY2 * T, sectorId: 'clash' },
+        { x: lanX2 * T, y: lanY2 * T, sectorId: 'clash' }
       ],
       beacons: [],
       arenas: [],
@@ -596,14 +620,15 @@ EC.World = (function () {
     });
   }
 
-  // 1v1 Duel Colosseum (34x24 tiles — crisp symmetrical dueling ring)
-  function createDuelWorld() {
-    const W = 34;
-    const H = 24;
+  // Elemental Slash Colosseum (scales cleanly: 1v1 = 34x24, 3v3 = 46x32, 5v5 = 58x40)
+  function createDuelWorld(teamSize = 1) {
+    const size = teamSize >= 5 ? 5 : (teamSize >= 3 ? 3 : 1);
+    const W = size === 5 ? 58 : (size === 3 ? 46 : 34);
+    const H = size === 5 ? 40 : (size === 3 ? 32 : 24);
     const T = EC.TILE_SIZE;
     const tiles = new Uint8Array(W * H);
     const variants = new Uint8Array(W * H);
-    const rng = mulberry32(88301);
+    const rng = mulberry32(88301 + size * 97);
 
     const setTile = (tx, ty, id) => {
       if (tx < 0 || ty < 0 || tx >= W || ty >= H) return;
@@ -614,6 +639,7 @@ EC.World = (function () {
       return tiles[ty * W + tx];
     };
 
+    const ringRad = size === 5 ? 11.2 : (size === 3 ? 8.8 : 6.8);
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         variants[y * W + x] = Math.floor(rng() * 10);
@@ -621,31 +647,50 @@ EC.World = (function () {
           setTile(x, y, EC.TILES.WALL_BASTION);
         } else {
           const dCenter = dist(x, y, W / 2, H / 2);
-          if (dCenter < 6.8) setTile(x, y, EC.TILES.ARENA_FLOOR);
-          else if (Math.abs(y - H / 2) <= 1.2) setTile(x, y, EC.TILES.PATH);
+          if (dCenter < ringRad) setTile(x, y, EC.TILES.ARENA_FLOOR);
+          else if (Math.abs(y - H / 2) <= (size > 1 ? 1.8 : 1.2)) setTile(x, y, EC.TILES.PATH);
           else setTile(x, y, EC.TILES.BASTION_FLOOR);
         }
       }
     }
 
-    // Two symmetrical flank pillars for tactical kiting & line-of-sight
-    const pillars = [
-      [16, 6], [17, 6],
-      [16, 17], [17, 17]
-    ];
+    // Symmetrical tactical pillars for teamfights & line-of-sight
+    const pillars = [];
+    if (size === 1) {
+      pillars.push([16, 6], [17, 6], [16, 17], [17, 17]);
+    } else if (size === 3) {
+      pillars.push(
+        [15, 9], [16, 9], [29, 9], [30, 9],
+        [15, 22], [16, 22], [29, 22], [30, 22]
+      );
+    } else {
+      pillars.push(
+        [18, 10], [19, 10], [18, 11],
+        [38, 10], [39, 10], [39, 11],
+        [18, 28], [18, 29], [19, 29],
+        [39, 28], [38, 29], [39, 29]
+      );
+    }
     for (const [px, py] of pillars) setTile(px, py, EC.TILES.WALL_STONE);
+
+    const lanX1 = Math.round(W * 0.29);
+    const lanX2 = W - lanX1;
+    const lanY1 = Math.round(H * 0.32);
+    const lanY2 = H - lanY1;
+    const fmtLabel = size === 5 ? '5v5 Full Elements • BO7' : (size === 3 ? '3v3 Squad Clash • BO5' : '1v1 Showdown • BO3');
 
     return buildStaticChunks({
       mode: 'duel',
+      teamSize: size,
       width: W,
       height: H,
       tiles,
       variants,
       lanterns: [
-        { x: 10 * T, y: 8 * T, sectorId: 'clash' },
-        { x: 24 * T, y: 8 * T, sectorId: 'clash' },
-        { x: 10 * T, y: 16 * T, sectorId: 'clash' },
-        { x: 24 * T, y: 16 * T, sectorId: 'clash' }
+        { x: lanX1 * T, y: lanY1 * T, sectorId: 'clash' },
+        { x: lanX2 * T, y: lanY1 * T, sectorId: 'clash' },
+        { x: lanX1 * T, y: lanY2 * T, sectorId: 'clash' },
+        { x: lanX2 * T, y: lanY2 * T, sectorId: 'clash' }
       ],
       beacons: [],
       arenas: [],
@@ -662,7 +707,7 @@ EC.World = (function () {
         return EC.SOLID_TILES.has(getTile(tx, ty));
       },
       getSectorAt() {
-        return { id: 'duel', name: '1v1 Duel Arena', subtitle: 'Best of 3 Showdown', color: '#ffd166', tier: 3 };
+        return { id: 'duel', name: `Elemental Slash (${size}v${size})`, subtitle: fmtLabel, color: '#ffd166', tier: 3 };
       }
     });
   }

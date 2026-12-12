@@ -1,6 +1,6 @@
 # EMBERCREST — 2D Pixel Action Frontier
 
-A zero-build, 60fps HTML5 Canvas 2D pixel-art action-frontier game featuring **five distinct Wu Xing elemental kits**, **Pure Elemental `R` transformations**, **reactive 1v1 Elemental Duels**, **Endless Survival with a Stage Selector**, **Quick Clash skirmishes**, and a **live open-world Hearth Camp** with base-building and relics.
+A zero-build, 60fps HTML5 Canvas 2D pixel-art action-frontier game featuring **five distinct Wu Xing elemental kits**, **Pure Elemental `R` transformations**, **Elemental Slash (`1v1 BO3` • `3v3 BO5` • `5v5 Full Elements BO7`)**, **Endless Survival (Stages 1–100, up to 1,000 foes & 5 bosses)**, **Quick Clash skirmishes**, and a **live open-world Hearth Camp** with base-building and relics.
 
 ## How to Play
 - **Zero-setup:** Double-click `index.html` directly in any modern desktop or mobile browser.
@@ -28,8 +28,8 @@ Rather than artificial flat damage multipliers, elemental counters emerge natura
 
 ## Game Modes
 - **🗺️ Frontier & Hearth Camp:** Explore 5 escalating sectors, claim Beacons, discover 8 Relics, build/upgrade camp structures, and defeat 5 Rival Champions.
-- **⚔️ 1v1 Elemental & Champion Duels (Best of 3):** Pit any element against any of the 5 Elemental Wardens or Rival Champions across **Easy / Normal / Hard** difficulties. Duelist AI features reactive defense (`Riposte`, `Burrow`, `Iron Deflect`, evades), post-stun immunity to prevent stunlocking, and mid-fight `R` transformations.
-- **🔥 Endless Survival:** Fight escalating waves with a **Stage Selector (Stages 1–50)** and **5 selectable Arena Biomes**. Normal ranged shooters telegraph with crisp on-enemy charge glows and audio cues, while snipers, bosses, dashes, and explosions display full ground warnings.
+- **⚔️ Elemental Slash (`1v1 BO3` • `3v3 BO5` • `5v5 Full Elements BO7`):** Battle across **Easy / Normal / Hard** difficulties in solo 1v1 showdowns, customizable 3v3 elemental squads, or full 5v5 all-elements teamfights with shared elemental synergy and instant tag-swap on KO.
+- **🔥 Endless Survival:** Fight escalating waves with a **Stage Selector (Stages 1–100)**, **5 selectable Arena Biomes** that expand dynamically up to `96×74`, stationary provoke-only enemies, and multi-boss milestones (2–5 bosses from Wave 60–100, capping at 1,000 foes).
 - **🏆 Quick Clash:** Short objective-based skirmishes (Control Point, Supply Scramble, Elimination).
 
 ## Controls
@@ -51,12 +51,12 @@ js/
   constants.js     5 Wu Xing classes, elemental kits, skills, relics, sectors & buildings
   sprites.js       Procedural pixel-art sprites (Wardens, 22×22 Pure Elemental R forms, foes, props)
   entities.js      Player combat, all 5 elemental skills, Perfect Dodge/Deflect & R transformations
-  ai.js            Enemy AI, reactive 1v1 Elemental Duelists, Rival Champions & ranged cues
+  ai.js            Enemy AI, reactive Elemental Slash squad AI, Rival Champions & ranged cues
   game.js          Core 60fps loop, physics, projectiles, hazards, Wu Xing interactions & rendering
-  modes.js         Endless Survival (Stage 1–50 + 5 biomes) & 1v1 Duel (Easy/Normal/Hard)
+  modes.js         Endless Survival (Stages 1–100 + 5 biomes) & Elemental Slash (1v1/3v3/5v5)
   quickclash.js    Quick Clash skirmish modes
-  world.js         Overworld frontier, sector arenas, camp pads & survival biomes
-  ui.js            HUD, minimap, Camp/Loadout/Profile modals, Duel & Survival pickers, touch controls
+  world.js         Overworld frontier, sector arenas, expandable survival & Elemental Slash arenas
+  ui.js            HUD, minimap, Camp/Loadout/Profile modals, Elemental Slash & Survival pickers, touch controls
   audio.js         Procedural Web Audio synth SFX & adaptive combat music
   storage.js       Multi-profile localStorage persistence + JSON / save-code transfer
 ```
