@@ -367,80 +367,120 @@ input, textarea {
 /* Top Center: Boss Bar, Quick Clash Bar, Banners */
 .hud-top-center {
   position: absolute;
-  top: 12px;
+  top: 6px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(380px, calc(100vw - 550px));
+  width: min(340px, calc(100vw - 540px));
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+  transition: opacity 0.14s ease;
+}
+
+.hud-top-center.hud-ghosted {
+  opacity: 0.20;
 }
 
 .boss-bar-wrap, .qc-bar-wrap {
   width: 100%;
-  padding: 8px 12px;
+  padding: 4px 9px;
+  background: rgba(16, 19, 30, 0.56);
+  border: 1px solid rgba(90, 102, 134, 0.65);
+  box-shadow: 0 2px 0 rgba(7, 9, 14, 0.5);
 }
 
 .boss-head, .qc-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 8px;
-  margin-bottom: 6px;
+  gap: 6px;
+  margin-bottom: 3px;
 }
 
 #bossName, #qcModeTitle {
   font-family: var(--font-hud);
-  font-size: 11px;
+  font-size: 10px;
   color: var(--gold);
-  text-shadow: 2px 2px 0 #090b12;
+  text-shadow: 1px 1px 0 #090b12;
 }
 
 #bossTitle {
   font-family: var(--font-body);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 11px;
 }
 
 #qcTimer {
   font-family: var(--font-title);
-  font-size: 12px;
+  font-size: 10px;
   color: var(--cyan);
-  text-shadow: 2px 2px 0 #090b12;
+  text-shadow: 1px 1px 0 #090b12;
 }
 
 .boss-track {
-  height: 12px;
-  background: #0c0e16;
-  border: 2px solid #49526b;
+  position: relative;
+  height: 14px;
+  background: rgba(12, 14, 22, 0.78);
+  border: 1px solid #49526b;
   overflow: hidden;
 }
 
 #bossHpFill {
+  position: absolute;
+  inset: 0 auto 0 0;
   height: 100%;
   background: var(--red);
   transition: width 0.08s linear;
 }
 
+#bossShieldFill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  height: 100%;
+  background: rgba(255, 209, 102, 0.45);
+  border-right: 2px solid #ffd166;
+}
+
+#bossHpText {
+  position: relative;
+  z-index: 2;
+  display: block;
+  font-family: var(--font-hud);
+  font-size: 9px;
+  line-height: 12px;
+  text-align: center;
+  color: #f8f9fa;
+  text-shadow: 1px 1px 0 #000, -1px -1px 0 #000;
+}
+
 #qcScoreText {
   font-family: var(--font-hud);
-  font-size: 10px;
+  font-size: 9px;
   text-align: center;
-  margin-bottom: 6px;
+  margin-bottom: 3px;
 }
 
 .qc-bars {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  gap: 5px;
 }
 
 .qc-track {
-  height: 9px;
-  background: #0c0e16;
+  height: 6px;
+  background: rgba(12, 14, 22, 0.78);
   border: 1px solid #49526b;
   overflow: hidden;
+}
+
+.qc-bar-wrap.duel-compact .qc-head {
+  margin-bottom: 0;
+}
+
+.qc-bar-wrap.duel-compact #qcScoreText,
+.qc-bar-wrap.duel-compact .qc-bars {
+  display: none;
 }
 
 #qcBarPlayer { height: 100%; background: var(--cyan); }

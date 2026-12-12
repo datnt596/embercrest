@@ -313,9 +313,9 @@ EC.Duel = (function () {
   const CHAMPION_IDS = ['vex', 'lyra', 'bram', 'kael', 'malrik'];
   const DIFFICULTY_ORDER = ['easy', 'normal', 'hard'];
   const DIFFICULTIES = {
-    easy:   { id: 'easy',   label: 'EASY',   icon: '🟢', reactChance: 0.18, dmgMult: 0.80, cdMult: 1.22, color: '#52b788', desc: '18% react • relaxed pace' },
-    normal: { id: 'normal', label: 'NORMAL', icon: '🟡', reactChance: 0.38, dmgMult: 1.18, cdMult: 1.00, color: '#ffd166', desc: '38% react • intense duel' },
-    hard:   { id: 'hard',   label: 'HARD',   icon: '🔴', reactChance: 0.60, dmgMult: 1.48, cdMult: 0.84, color: '#e63946', desc: '60% react • relentless' }
+    easy:   { id: 'easy',   label: 'EASY',   icon: '🟢', reactChance: 0.15, dmgMult: 1.00, cdMult: 1.25, color: '#52b788', desc: 'Equal stats • 15% react' },
+    normal: { id: 'normal', label: 'NORMAL', icon: '🟡', reactChance: 0.35, dmgMult: 1.00, cdMult: 1.00, color: '#ffd166', desc: 'Equal stats • 35% react' },
+    hard:   { id: 'hard',   label: 'HARD',   icon: '🔴', reactChance: 0.58, dmgMult: 1.00, cdMult: 0.92, color: '#e63946', desc: 'Equal stats • 58% react' }
   };
 
   function start(game, championId, difficulty = 'normal') {
@@ -401,9 +401,19 @@ EC.Duel = (function () {
     if (ch.isElemental) {
       boss = EC.AI.createEnemy('elemental_duelist', cx + 210, cy, 3, {
         classId: ch.classId,
+        playerSave: game.save,
         playerLevel: (game.save && game.save.level) || 1,
         duelDiff: d.difficulty
       });
+      // Symmetrical 3x Duel Arena HP for BOTH fighters so PvE burst combos (~120-180 dmg)
+      // don't one-shot a 135 HP bar while keeping exact 1:1 stat parity!
+      const DUEL_HP_MULT = 3.0;
+      game.player.maxHp = Math.round(game.player.maxHp * DUEL_HP_MULT);
+      game.player.hp = game.player.maxHp;
+      if (game.player.stats) game.player.stats.maxHp = game.player.maxHp;
+      boss.maxHp = Math.round(boss.maxHp * DUEL_HP_MULT);
+      boss.hp = boss.maxHp;
+      if (boss.stats) boss.stats.maxHp = boss.maxHp;
     } else {
       const sec = EC.SECTORS.find(s => s.championId === ch.id);
       const tier = sec ? sec.tier : 3;

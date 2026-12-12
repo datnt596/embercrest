@@ -535,10 +535,10 @@ EC.CLASSES = {
     ultName: 'Tectonic Colossus',
     ultIcon: '⛰️',
     summary: 'Unbreakable terrain master. Slow crushing blows, Earth Burrow (underground glide + stun erupt), Erupting Peak mountain, and Stone Rampart wall.',
-    passiveText: '+35 Max HP • 14% Damage Reduction • Wall-Slam Combo (E + Q)',
-    ultText: 'Become Tectonic Colossus (6.5s): 36% Stone Shield, +20% DR, +18% Atk, +20% Spd, +25% Atk Spd, quake footsteps & 145px tremor slams.',
+    passiveText: '+46 Max HP • 15% Damage Reduction • Wall-Slam Combo (E + Q)',
+    ultText: 'Become Tectonic Colossus (6.5s): 37% Stone Shield, +21% DR, +21% Atk, +20% Spd, +25% Atk Spd, quake footsteps & 145px tremor slams.',
     defaultSkills: { q: 'lance', e: 'barrier' },
-    bonus: { maxHp: 35, dmgReduce: 0.14 }
+    bonus: { maxHp: 46, dmgReduce: 0.15 }
   },
   wood: {
     id: 'wood',
@@ -552,7 +552,7 @@ EC.CLASSES = {
     ultName: 'Briar Treant',
     ultIcon: '🌳',
     summary: 'Elusive nature zoner. Long-range lashes (+35% vs rooted), huge speed-surge sprint, Entangling Roots, and Sanctuary Canopy DR zone.',
-    passiveText: '+42 Max HP • 14% DR • +16% Spd • +60% Dmg vs Rooted & +12 Heal on 3rd Hit',
+    passiveText: '+42 Max HP • 14% DR • +16% Spd • +58% Dmg vs Rooted & +12 Heal on 3rd Hit',
     ultText: 'Become Briar Treant (6.5s): +35% Speed, +34% Atk Spd, +25% Reach, strong regen & trailing snare-roots.',
     defaultSkills: { q: 'lance', e: 'barrier' },
     bonus: { maxHp: 42, dmgReduce: 0.14, resourceMult: 0.40, pickupRadius: 0.40, speedMult: 0.16, atkSpeed: 0.22, comboHeal: 12, killHeal: 6 }
@@ -570,7 +570,7 @@ EC.CLASSES = {
     ultIcon: '⚙️',
     summary: 'Armored trap & turret specialist. Temp Ironclad Plating (replaces Dash), Steel Spikes field, and Auto-Turret crossfire.',
     passiveText: '+25 Max HP • 8% DR • -20% Build Costs • Shove Enemies Into Spikes',
-    ultText: 'Become Siege Automaton (6.5s): 40% Iron Shield, +24% DR, Overclocked Turrets, twin flechettes & spike steps.',
+    ultText: 'Become Siege Automaton (6.5s): 35% Iron Shield, +22% DR, Overclocked Turrets, twin flechettes & spike steps.',
     defaultSkills: { q: 'lance', e: 'turret' },
     bonus: { maxHp: 25, dmgReduce: 0.08, critChance: 0.11, buildCostMult: 0.80, passiveOutputMult: 1.20, unlockTurretEarly: true }
   }
@@ -601,31 +601,31 @@ EC.ELEMENT_KIT = {
     beastName: 'LIVING TIDE', beastIcon: '🌊', beastColor: '#48cae4', beastAccent: '#caf0f8', beastDur: 6.0
   },
   earth: {
-    ballName: 'Erupting Peak', ballShort: 'Peak', ballIcon: '⛰️', ballColor: '#c77dff', ballCore: '#f3d9fa', ballCd: 4.1,
+    ballName: 'Erupting Peak', ballShort: 'Peak', ballIcon: '⛰️', ballColor: '#c77dff', ballCore: '#f3d9fa', ballCd: 3.8,
     ballDesc: 'Summons a jagged rock mountain that blasts & knocks opponents away. Knocking foes into your Wall triggers WALL SLAM!',
-    dashName: 'Earth Burrow', dashShort: 'Burrow', dashIcon: '🕳️', dashColor: '#c77dff', dashCd: 2.45,
+    dashName: 'Earth Burrow', dashShort: 'Burrow', dashIcon: '🕳️', dashColor: '#c77dff', dashCd: 2.38,
     dashDesc: 'Dive underground (0.36s) to glide freely under swarms & shots, then erupt in a 115px knockback shockwave! (Cannot burrow while Rooted)',
-    shieldName: 'Stone Rampart', shieldShort: 'Wall', shieldIcon: '🧱', shieldColor: '#9d4edd', shieldCd: 5.6,
+    shieldName: 'Stone Rampart', shieldShort: 'Wall', shieldIcon: '🧱', shieldColor: '#9d4edd', shieldCd: 5.2,
     shieldDesc: 'Raises a solid stone wall for 6s that physically blocks enemies and destroys enemy projectiles.',
     parryLabel: '🕳️ PERFECT BURROW!',
     beastName: 'TECTONIC COLOSSUS', beastIcon: '⛰️', beastColor: '#c77dff', beastAccent: '#e0aaff', beastDur: 6.5
   },
   wood: {
     ballName: 'Entangling Roots', ballShort: 'Roots', ballIcon: '🌿', ballColor: '#52b788', ballCore: '#d8f3dc', ballCd: 3.9,
-    ballDesc: 'Erupts thorns (1.95x burst) & traps enemies in a 3.2s root zone (+60% LMB dmg vs rooted).',
+    ballDesc: 'Erupts thorns (1.90x burst) & traps enemies in a 3.2s root zone (+58% LMB dmg vs rooted).',
     dashName: 'Sylvan Sprint', dashShort: 'Sprint', dashIcon: '🍃', dashColor: '#52b788', dashCd: 2.0,
     dashDesc: 'Replaces Dash with a +65% Move Speed surge for 1.55s (with a brief Perfect Dodge window on startup).',
     shieldName: 'Sanctuary Canopy', shieldShort: 'Canopy', shieldIcon: '🌳', shieldColor: '#74c69d', shieldCd: 5.6,
-    shieldDesc: 'Blooms a protective nature zone (5.6s) granting 42% Damage Reduction and steady healing while inside.',
+    shieldDesc: 'Blooms a protective nature zone (5.6s) granting 33% Damage Reduction and steady healing while inside.',
     parryLabel: '🌿 SYLVAN DODGE!',
     beastName: 'BRIAR TREANT', beastIcon: '🌳', beastColor: '#52b788', beastAccent: '#b7e4c7', beastDur: 6.5
   },
   iron: {
-    ballName: 'Steel Spikes', ballShort: 'Spikes', ballIcon: '✴️', ballColor: '#adb5bd', ballCore: '#ffffff', ballCd: 3.5,
+    ballName: 'Steel Spikes', ballShort: 'Spikes', ballIcon: '✴️', ballColor: '#adb5bd', ballCore: '#ffffff', ballCd: 3.55,
     ballDesc: 'Builds a persistent iron spike field (9s, up to 2 active) that pierces & slows enemies walking or shoved onto them.',
     dashName: 'Ironclad Plating', dashShort: 'Armor', dashIcon: '⚙️', dashColor: '#ced4da', dashCd: 3.05,
-    dashDesc: 'Replaces Dash with temporary Armor (2.15s: 29% Shield, 23% DR & thorns). First 0.35s triggers Perfect Deflect!',
-    shieldName: 'Auto-Turret', shieldShort: 'Turret', shieldIcon: '🎯', shieldColor: '#06d6a0', shieldCd: 6.7,
+    dashDesc: 'Replaces Dash with temporary Armor (2.15s: 26% Shield, 22% DR & thorns). First 0.35s triggers Perfect Deflect!',
+    shieldName: 'Auto-Turret', shieldShort: 'Turret', shieldIcon: '🎯', shieldColor: '#06d6a0', shieldCd: 6.8,
     shieldDesc: 'Deploy a tactical laser turret for 13s that locks onto enemies and fires steady bolts.',
     parryLabel: '⚙️ IRON DEFLECT!',
     beastName: 'SIEGE AUTOMATON', beastIcon: '⚙️', beastColor: '#e9ecef', beastAccent: '#4cc9f0', beastDur: 6.5

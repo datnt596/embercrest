@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=5elem22" />
 </head>
 <body>
   <canvas id="gameCanvas"></canvas>
@@ -71,7 +71,11 @@
           <span id="bossName">Champion</span>
           <span id="bossTitle">Title</span>
         </div>
-        <div class="boss-track"><div id="bossHpFill" style="width:100%"></div></div>
+        <div class="boss-track">
+          <div id="bossHpFill" style="width:100%"></div>
+          <div id="bossShieldFill" style="width:0%"></div>
+          <span id="bossHpText"></span>
+        </div>
       </div>
 
       <div id="qcBarWrap" class="qc-bar-wrap hidden">
@@ -187,16 +191,16 @@
   <div id="screenFade"></div>
 
   <!-- Zero-build Scripts (works both via file:// and localhost) -->
-  <script src="js/constants.js?v=5elem16"></script>
-  <script src="js/storage.js?v=5elem16"></script>
-  <script src="js/audio.js?v=5elem16"></script>
-  <script src="js/sprites.js?v=5elem16"></script>
-  <script src="js/world.js?v=5elem16"></script>
-  <script src="js/entities.js?v=5elem16"></script>
-  <script src="js/ai.js?v=5elem16"></script>
-  <script src="js/quickclash.js?v=5elem16"></script>
-  <script src="js/modes.js?v=5elem16"></script>
-  <script src="js/ui.js?v=5elem16"></script>
-  <script src="js/game.js?v=5elem16"></script>
+  <script src="js/constants.js?v=5elem22"></script>
+  <script src="js/storage.js?v=5elem22"></script>
+  <script src="js/audio.js?v=5elem22"></script>
+  <script src="js/sprites.js?v=5elem22"></script>
+  <script src="js/world.js?v=5elem22"></script>
+  <script src="js/entities.js?v=5elem22"></script>
+  <script src="js/ai.js?v=5elem22"></script>
+  <script src="js/quickclash.js?v=5elem22"></script>
+  <script src="js/modes.js?v=5elem22"></script>
+  <script src="js/ui.js?v=5elem22"></script>
+  <script src="js/game.js?v=5elem22"></script>
 </body>
 </html>

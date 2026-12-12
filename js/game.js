@@ -592,6 +592,8 @@ EC.Game = (function () {
       }
       if (e.counterStanceTimer > 0) {
         e.counterStanceTimer = 0;
+        e.cdQ *= 0.5; // Same Riposte CD refund as player!
+        if (e.transformTimer <= 0) e.surge = Math.min(100, (e.surge || 0) + 16);
         const ang = Math.atan2(game.player.y - e.y, game.player.x - e.x);
         EC.Entities.moveWithCollision(e, -Math.cos(ang) * 34, -Math.sin(ang) * 34, game.world);
         EC.Audio.play('parry');
@@ -601,7 +603,7 @@ EC.Game = (function () {
           team: 'enemy', kind: 'hydro_counter',
           x: e.x + Math.cos(ang) * 18, y: e.y + Math.sin(ang) * 18,
           vx: Math.cos(ang) * 560, vy: Math.sin(ang) * 560, angle: ang,
-          radius: 34, damage: Math.round(e.damage * 1.45), color: '#48cae4', life: 0.65
+          radius: 34, damage: Math.round(e.damage * 1.85 * ((e.stats && e.stats.skillDmg) || 1.0)), color: '#48cae4', life: 0.65
         });
         return;
       }
@@ -623,16 +625,16 @@ EC.Game = (function () {
     }
 
     const vulnMult = e.vulnTimer > 0 ? 1.3 : 1.0;
-    let enemyDR = 0;
-    if (e.inSanctuary) enemyDR += 0.28;
-    if (e.armorBuffTimer > 0) enemyDR += 0.23;
+    let enemyDR = e.dmgReduce || 0;
+    if (e.inSanctuary) enemyDR += e.isElementalDuelist ? 0.33 : 0.28;
+    if (e.armorBuffTimer > 0) enemyDR += 0.22;
     if (e.isElementalDuelist && e.transformTimer > 0) {
-      if (e.classId === 'earth') enemyDR += 0.20;
-      else if (e.classId === 'iron') enemyDR += 0.24;
+      if (e.classId === 'earth') enemyDR += 0.21;
+      else if (e.classId === 'iron') enemyDR += 0.22;
     }
     // Organic Wu Xing: Scorch softens armor/DR (-25%)!
     if (e.scorchTimer > 0) enemyDR *= 0.75;
-    let dmg = Math.max(1, Math.round(rawAmount * vulnMult * (1 - Math.min(0.65, enemyDR))));
+    let dmg = Math.max(1, Math.round(rawAmount * vulnMult * (1 - Math.min(e.isElementalDuelist ? 0.75 : 0.65, enemyDR))));
     const isFireAtt = game.player && game.player.classId === 'fire';
     if (e.shield > 0) {
       // Organic Wu Xing: Fire melts Shields (+65% shield damage)!
@@ -649,21 +651,27 @@ EC.Game = (function () {
     }
     e.hp -= dmg;
     e.hitFlash = 0.13;
+    if (e.isElementalDuelist && e.transformTimer <= 0) {
+      e.surge = Math.min(100, (e.surge || 0) + 4);
+    }
     if (opts.knockX || opts.knockY) {
-      const resist = e.isBoss ? 0.25 : (e.kind === 'brute' ? 0.45 : 1.0);
+      const earthColossusImmune = e.isElementalDuelist && e.classId === 'earth' && e.transformTimer > 0;
+      const resist = earthColossusImmune ? 0 : (e.isElementalDuelist ? 1.0 : (e.isBoss ? 0.25 : (e.kind === 'brute' ? 0.45 : 1.0)));
       e.knockVx += (opts.knockX || 0) * resist;
       e.knockVy += (opts.knockY || 0) * resist;
     }
     if (opts.stun && opts.stun > 0) {
-      if ((e.isBoss || e.isElementalDuelist) && (e.stunImmuneTimer || 0) > 0) {
-        if (opts.stun >= 0.35) {
-          addFloatText(e.x, e.y - 34, 'STUN RESIST', '#adb5bd', 10);
-        }
+      // Only hard stuns (>= 0.45s) trigger post-stun immunity so tiny LMB/wave micro-stuns never lock out your own combo stuns!
+      if (opts.stun < 0.45) {
+        const applied = opts.stun * (e.isBoss && !e.isElementalDuelist ? 0.4 : 1.0);
+        e.stunTimer = Math.max(e.stunTimer, applied);
+      } else if ((e.isBoss || e.isElementalDuelist) && (e.stunImmuneTimer || 0) > 0) {
+        addFloatText(e.x, e.y - 34, 'STUN RESIST', '#adb5bd', 10);
       } else {
-        const applied = opts.stun * (e.isBoss ? (e.isElementalDuelist ? 0.65 : 0.4) : 1.0);
+        const applied = opts.stun * (e.isBoss ? (e.isElementalDuelist ? 0.72 : 0.4) : 1.0);
         e.stunTimer = Math.max(e.stunTimer, applied);
         if (e.isBoss || e.isElementalDuelist) {
-          e.stunImmuneTimer = Math.max(e.stunImmuneTimer || 0, applied + (e.isElementalDuelist ? 1.8 : 1.4));
+          e.stunImmuneTimer = Math.max(e.stunImmuneTimer || 0, applied + 1.4);
         }
       }
     }
@@ -1068,7 +1076,7 @@ EC.Game = (function () {
         p.beastRegenTick -= dt;
         if (p.beastRegenTick <= 0) {
           p.beastRegenTick = 0.5;
-          const healAmt = Math.max(4, Math.round(p.maxHp * 0.04));
+          const healAmt = Math.max(4, Math.round(p.maxHp * 0.025 * (p.scorchTimer > 0 ? 0.60 : 1.0)));
           if (p.hp < p.maxHp) {
             p.hp = Math.min(p.maxHp, p.hp + healAmt);
             addFloatText(p.x, p.y - 28, `+${healAmt}`, '#52b788', 11);
@@ -1111,6 +1119,8 @@ EC.Game = (function () {
       }
     } else if (p.dashTimer > 0) {
       p.dashTimer -= dt;
+      p.vx = p.dashVx;
+      p.vy = p.dashVy;
       EC.Entities.moveWithCollision(p, p.dashVx * dt, p.dashVy * dt, game.world);
       p.afterimages.push({ x: p.x, y: p.y, facing: p.facing, life: 0.18 });
       if (Math.random() < dt * 50) {
@@ -1189,7 +1199,26 @@ EC.Game = (function () {
         else if (cid === 'iron') spdMult *= 1.18;
       }
       const spd = (p.rootTimer > 0 && p.transparentTimer <= 0) ? 0 : (p.stats.speed * spdMult);
+      p.vx = mv.x * spd;
+      p.vy = mv.y * spd;
       EC.Entities.moveWithCollision(p, mv.x * spd * dt, mv.y * spd * dt, game.world);
+      // Player Scorch burn tick (cleansed by Water skills/Mist Veil!)
+      if (p.scorchTimer > 0) {
+        if (p.transparentTimer > 0 || (cid === 'water' && p.counterStanceTimer > 0)) {
+          p.scorchTimer = 0;
+        } else {
+          p.scorchTimer -= dt;
+          p.scorchTickCd = (p.scorchTickCd || 0) - dt;
+          if (p.scorchTickCd <= 0) {
+            p.scorchTickCd = 0.50;
+            const srcAtk = (game.activeBoss && game.activeBoss.damage) || p.stats.attack;
+            const burnDmg = Math.max(4, Math.round(srcAtk * 0.30));
+            spawnParticles(p.x, p.y, '#ff6b35', 4);
+            p.hp = Math.max(1, p.hp - burnDmg);
+            addFloatText(p.x, p.y - 22, `🔥-${burnDmg}`, '#ff9f1c', 11);
+          }
+        }
+      }
       if (moving) {
         p.walkPhase += dt * (10 * Math.min(1.5, spdMult));
         if ((p.sprintTimer > 0 || p.fireTrailTimer > 0 || p.transparentTimer > 0 || transformed) && Math.random() < dt * 18) {
@@ -1777,6 +1806,9 @@ EC.Game = (function () {
           if (p.transparentTimer > 0) {
             if (Math.random() < 0.35) spawnParticles(p.x, p.y, '#caf0f8', 2);
           } else {
+            if (pr.kind === 'fire_wave' && p.classId !== 'water') {
+              p.scorchTimer = Math.max(p.scorchTimer || 0, 4.0);
+            }
             EC.Entities.damagePlayer(game, pr.damage, pr.x, pr.y);
             game.projectiles.splice(i, 1);
           }
@@ -1909,8 +1941,9 @@ EC.Game = (function () {
             if (Math.hypot(e.x - h.x, e.y - h.y) <= h.radius) {
               e.inSanctuary = true;
               if (doTick && e.hp < e.maxHp) {
-                e.hp = Math.min(e.maxHp, e.hp + 10);
-                addFloatText(e.x, e.y - 26, '+10', '#74c69d', 11);
+                const amt = Math.round(12 * (e.scorchTimer > 0 ? 0.60 : 1.0));
+                e.hp = Math.min(e.maxHp, e.hp + amt);
+                addFloatText(e.x, e.y - 26, `+${amt}`, '#74c69d', 11);
               }
             }
           }
@@ -1918,8 +1951,9 @@ EC.Game = (function () {
           if (game.player && Math.hypot(game.player.x - h.x, game.player.y - h.y) <= h.radius) {
             game.player.inSanctuary = true;
             if (doTick && game.player.hp < game.player.maxHp) {
-              game.player.hp = Math.min(game.player.maxHp, game.player.hp + 13);
-              addFloatText(game.player.x, game.player.y - 26, '+13', '#74c69d', 11);
+              const amt = Math.round(12 * (game.player.scorchTimer > 0 ? 0.60 : 1.0));
+              game.player.hp = Math.min(game.player.maxHp, game.player.hp + amt);
+              addFloatText(game.player.x, game.player.y - 26, `+${amt}`, '#74c69d', 11);
             }
           }
           for (const e of game.enemies) {

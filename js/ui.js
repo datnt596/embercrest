@@ -57,7 +57,7 @@ EC.UI = (function () {
       'titleOverlay', 'titleSaveInfo', 'btnPlayFrontier', 'btnTitleQuickClash', 'btnTitleSurvival', 'btnTitleDuel', 'btnTitleProfiles',
       'hudLayer', 'hudLevel', 'hudProfile', 'hudXpFill', 'hudHpText', 'hudHpFill', 'hudShieldFill',
       'resWood', 'resIron', 'resShards', 'hudSector', 'hudPendingBadge',
-      'bossBarWrap', 'bossName', 'bossTitle', 'bossHpFill',
+      'bossBarWrap', 'bossName', 'bossTitle', 'bossHpFill', 'bossShieldFill', 'bossHpText',
       'qcBarWrap', 'qcModeTitle', 'qcTimer', 'qcScoreText', 'qcBarPlayer', 'qcBarRival',
       'bannerBox', 'bannerTitle', 'bannerSub', 'enterAreaBtn', 'interactBtn',
       'btnSkillQ', 'btnSkillE', 'btnSkillDash', 'btnSkillR', 'btnSkillAtk',
@@ -68,6 +68,7 @@ EC.UI = (function () {
       'touchLayer', 'stickBase', 'stickKnob',
       'touchAtk', 'touchDash', 'touchQ', 'touchE', 'touchR', 'touchInteract', 'touchEnterArea'
     ].forEach(id => { el[id] = $(id); });
+    el.hudTopCenter = document.querySelector('.hud-top-center');
 
     minimapCanvas = $('minimapCanvas');
     if (minimapCanvas) {
@@ -263,18 +264,33 @@ EC.UI = (function () {
       el.hudPendingBadge.classList.add('hidden');
     }
 
-    // Active Boss Bar
+    // Active Boss Bar (with exact HP / MAXHP & Shield overlay matching player's bar!)
     if (game.activeBoss && !game.activeBoss.dead) {
+      const b = game.activeBoss;
       el.bossBarWrap.classList.remove('hidden');
-      el.bossName.textContent = game.activeBoss.name;
-      el.bossTitle.textContent = game.activeBoss.phase2 ? `${game.activeBoss.title} • PHASE II` : game.activeBoss.title;
-      el.bossHpFill.style.width = `${Math.max(0, (game.activeBoss.hp / game.activeBoss.maxHp) * 100)}%`;
-      el.bossHpFill.style.background = game.activeBoss.color;
+      el.bossName.textContent = b.name;
+      if (b.isElementalDuelist) {
+        const surgeTag = b.transformTimer > 0 ? `R FORM ${b.transformTimer.toFixed(1)}s` : `⚡${Math.floor(b.surge || 0)}%`;
+        el.bossTitle.textContent = `${b.title} • ${surgeTag}`;
+      } else {
+        el.bossTitle.textContent = b.phase2 ? `${b.title} • PHASE II` : b.title;
+      }
+      el.bossHpFill.style.width = `${Math.max(0, (b.hp / b.maxHp) * 100)}%`;
+      el.bossHpFill.style.background = b.color;
+      if (el.bossShieldFill) {
+        const shPct = Math.min(100, ((b.shield || 0) / b.maxHp) * 100);
+        el.bossShieldFill.style.width = `${shPct}%`;
+      }
+      if (el.bossHpText) {
+        const shTxt = b.shield > 0 ? ` (+${Math.ceil(b.shield)})` : '';
+        el.bossHpText.textContent = `${Math.ceil(b.hp)} / ${b.maxHp}${shTxt}`;
+      }
     } else {
       el.bossBarWrap.classList.add('hidden');
     }
 
     // Quick Clash OR Isolated Sector Arena Stage Bar
+    el.qcBarWrap.classList.toggle('duel-compact', game.mode === 'duel');
     if (game.mode === 'quickclash' && game.quickClash) {
       const qc = game.quickClash;
       el.qcBarWrap.classList.remove('hidden');
@@ -320,14 +336,11 @@ EC.UI = (function () {
       const secs = Math.floor(d.roundElapsed);
       const m = Math.floor(secs / 60);
       const ss = String(secs % 60).padStart(2, '0');
-      const shortName = d.champion.name.split(' ')[0].toUpperCase();
+      const shortName = d.champion.name.replace(/^[^\w]+/, '').split(' ')[0].toUpperCase();
       const dCfg = (EC.Duel && EC.Duel.DIFFICULTIES && EC.Duel.DIFFICULTIES[d.difficulty]) || { label: 'NORMAL' };
       el.qcBarWrap.classList.remove('hidden');
-      el.qcModeTitle.textContent = `⚔️ 1V1 DUEL [${dCfg.label}] • ROUND ${d.round}/${d.maxRounds}`;
+      el.qcModeTitle.textContent = `⚔️ R${d.round}/${d.maxRounds} • YOU ${d.playerWins}–${d.rivalWins} ${shortName} [${dCfg.label}]`;
       el.qcTimer.textContent = `${m}:${ss}`;
-      el.qcScoreText.textContent = `YOU ${d.playerWins}  vs  ${shortName} ${d.rivalWins} (FIRST TO ${d.winsNeeded})`;
-      el.qcBarPlayer.style.width = `${(d.playerWins / d.winsNeeded) * 100}%`;
-      el.qcBarRival.style.width = `${(d.rivalWins / d.winsNeeded) * 100}%`;
     } else if (game.mode === 'sector_arena' && game.sectorArena && !game.activeBoss) {
       const sa = game.sectorArena;
       const alive = game.enemies.filter(e => !e.dead).length;
@@ -341,6 +354,24 @@ EC.UI = (function () {
       el.qcBarRival.style.width = '0%';
     } else {
       el.qcBarWrap.classList.add('hidden');
+    }
+
+    // Auto-fade top-center HUD bars when opponent/enemies move into the upper center of the viewport!
+    if (el.hudTopCenter && game.viewW > 0 && game.viewH > 0) {
+      let occluded = false;
+      const cx = game.viewW / 2;
+      const checkList = game.enemies || [];
+      for (let i = 0; i < checkList.length; i++) {
+        const en = checkList[i];
+        if (!en || en.dead) continue;
+        const sx = en.x - game.camX + cx;
+        const sy = en.y - game.camY + game.viewH / 2;
+        if (sy > -20 && sy < 175 && Math.abs(sx - cx) < 235) {
+          occluded = true;
+          break;
+        }
+      }
+      el.hudTopCenter.classList.toggle('hud-ghosted', occluded && !game.banner);
     }
 
     // Banner overlay

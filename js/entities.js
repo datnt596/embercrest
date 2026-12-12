@@ -133,6 +133,8 @@ EC.Entities = (function () {
       inSanctuary: false,
       rootTimer: 0,
       rootImmuneTimer: 0,
+      scorchTimer: 0,
+      scorchTickCd: 0,
       // Iron Shift (Temp Armor replaces Dash)
       armorBuffTimer: 0,
       armorPerfectWindow: 0,
@@ -262,7 +264,7 @@ EC.Entities = (function () {
       // Attacking breaks Mist Veil stealth early so Water can't turret-fire while invincible!
       if (p.transparentTimer > 0) p.transparentTimer = 0;
       p.atkCd = (isThird ? 0.32 : 0.23) / speedMult;
-      let boltDmg = p.stats.attack * (isThird ? 1.35 : 0.90);
+      let boltDmg = p.stats.attack * (isThird ? 1.16 : 0.77);
       if (isCounter) boltDmg *= p.stats.counterMult;
       if (isLeviathan) boltDmg *= 1.12;
       const crit = isCounter || Math.random() < p.stats.critChance;
@@ -280,7 +282,7 @@ EC.Entities = (function () {
           vy: Math.sin(a) * (isThird || isLeviathan ? 545 : 495),
           angle: a,
           radius: isThird || isLeviathan ? 13 : 9,
-          damage: Math.round(boltDmg * (isLeviathan && off !== 0 ? 0.66 : 1.0) * (crit ? 1.4 : 1.0)),
+          damage: Math.round(boltDmg * (isLeviathan && off !== 0 ? 0.58 : 1.0) * (crit ? 1.4 : 1.0)),
           crit,
           pierce: (isThird || isCounter || isLeviathan) ? 4 : 1,
           empowered: isThird || isCounter || isLeviathan,
@@ -325,15 +327,15 @@ EC.Entities = (function () {
       arcHalf += 0.38;
       knockMult = 1.65;
       extraStun = isThird ? 0.42 : 0.14;
-      dmgMult = isThird ? 1.94 : (p.comboStep === 2 ? 1.55 : 1.40);
-      if (isTortoise) dmgMult *= 1.18;
+      dmgMult = isThird ? 2.07 : (p.comboStep === 2 ? 1.66 : 1.49);
+      if (isTortoise) dmgMult *= 1.21;
       slashCol = isCounter ? '#ffd166' : (isTortoise ? '#e0aaff' : (isThird ? '#c77dff' : '#b185db'));
     } else if (cid === 'wood') {
-      // Further hit range, lower base damage (+50% bonus vs rooted enemies!)
+      // Further hit range, lower base damage (+58% bonus vs rooted enemies!)
       reach += 42;
       if (isStag) reach += 26;
       arcHalf += 0.16;
-      dmgMult *= 0.98;
+      dmgMult *= 0.96;
       slashCol = isCounter ? '#ffd166' : (isStag ? '#d8f3dc' : (isThird ? '#52b788' : '#95d5b2'));
     } else if (cid === 'iron') {
       // Nerfed LMB damage, strong knockback shove on 3rd hit to push foes onto Steel Spikes!
@@ -383,7 +385,7 @@ EC.Entities = (function () {
           vy: Math.sin(a) * 610,
           angle: a,
           radius: 7,
-          damage: Math.round(p.stats.attack * 0.53),
+          damage: Math.round(p.stats.attack * 0.52),
           pierce: 2,
           hitIds: new Set(),
           color: '#4cc9f0',
@@ -408,7 +410,7 @@ EC.Entities = (function () {
         hitAny = true;
         const isRootBonus = cid === 'wood' && (e.rootTimer || 0) > 0;
         const crit = isCounter || Math.random() < (p.stats.critChance + extraCrit);
-        let dmg = Math.round(baseDmg * (isRootBonus ? 1.60 : 1.0) * (crit ? 1.45 : 1.0));
+        let dmg = Math.round(baseDmg * (isRootBonus ? 1.58 : 1.0) * (crit ? 1.45 : 1.0));
         if (cid === 'earth') e.wallSlamReady = Math.max(e.wallSlamReady || 0, 0.45);
         if (cid === 'fire' && (isThird || isPhoenix)) {
           e.scorchTimer = Math.max(e.scorchTimer || 0, 4.0);
@@ -460,7 +462,7 @@ EC.Entities = (function () {
           const ang = Math.atan2(e.y - ty, e.x - tx);
           e.wallSlamReady = Math.max(e.wallSlamReady || 0, 0.55);
           e.vulnTimer = Math.max(e.vulnTimer || 0, 3.0);
-          game.damageEnemy(e, Math.round(p.stats.attack * 0.72), {
+          game.damageEnemy(e, Math.round(p.stats.attack * 0.78), {
             crit: true,
             knockX: Math.cos(ang) * 140,
             knockY: Math.sin(ang) * 140,
@@ -542,7 +544,7 @@ EC.Entities = (function () {
     p.burrowGraceTimer = 0;
     const transformed = p.transformTimer > 0 && p.transformType === 'earth';
     const rad = transformed ? 150 : 115;
-    const dmg = Math.round(p.stats.attack * (transformed ? 0.85 : 0.55) * p.stats.skillDmg);
+    const dmg = Math.round(p.stats.attack * (transformed ? 1.02 : 0.72) * p.stats.skillDmg);
 
     EC.Audio.play('slam');
     game.addShake(transformed ? 7 : 5);
@@ -564,7 +566,7 @@ EC.Entities = (function () {
           crit: transformed,
           knockX: Math.cos(ang) * (transformed ? 350 : 300),
           knockY: Math.sin(ang) * (transformed ? 350 : 300),
-          stun: transformed ? 0.40 : 0.25,
+          stun: transformed ? 0.40 : 0.27,
           label: 'ERUPT!'
         });
       }
@@ -624,7 +626,7 @@ EC.Entities = (function () {
       p.armorBuffTimer = 2.15;
       p.armorPerfectWindow = 0.35;
       p.dodgeTriggeredThisDash = false;
-      const armorAmt = Math.round(p.maxHp * 0.29);
+      const armorAmt = Math.round(p.maxHp * 0.26);
       p.shield = Math.max(p.shield, armorAmt);
       p.shieldTimer = Math.max(p.shieldTimer, 2.15);
       p.dashCd = p.stats.dashCd * cdMult;
@@ -733,7 +735,7 @@ EC.Entities = (function () {
       angle,
       radius: 34,
       maxRadius: transformed ? 114 : 96,
-      damage: Math.round(p.stats.attack * 1.80 * dmgScale),
+      damage: Math.round(p.stats.attack * 1.88 * dmgScale),
       pierce: 18,
       trailCd: 0.06,
       hitIds: new Set(),
@@ -778,7 +780,7 @@ EC.Entities = (function () {
       vy: Math.sin(aimAng) * 640,
       angle: aimAng,
       radius: 42,
-      damage: Math.round(p.stats.attack * 2.0 * dmgScale),
+      damage: Math.round(p.stats.attack * 1.85 * dmgScale),
       pierce: 12,
       hitIds: new Set(),
       color: '#48cae4',
@@ -802,7 +804,7 @@ EC.Entities = (function () {
       vy: Math.sin(ang) * 520,
       angle: ang,
       radius: 28,
-      damage: Math.round(p.stats.attack * 1.05 * dmgScale),
+      damage: Math.round(p.stats.attack * 1.00 * dmgScale),
       pierce: 8,
       hitIds: new Set(),
       color: '#90e0ef',
@@ -881,7 +883,7 @@ EC.Entities = (function () {
         game.hitstop = 0.045;
         game.addFloatText(mx, my - 34, '⛰️ ERUPTING PEAK!', '#e0aaff', 14);
 
-        const burstDmg = Math.round(p.stats.attack * 1.98 * dmgScale);
+        const burstDmg = Math.round(p.stats.attack * 2.05 * dmgScale);
         for (const e of game.enemies) {
           if (e.dead) continue;
           const dx = e.x - mx, dy = e.y - my;
@@ -921,12 +923,12 @@ EC.Entities = (function () {
           life: 3.2,
           maxLife: 3.2,
           tickCd: 0.45,
-          damage: Math.round(p.stats.attack * 0.65 * dmgScale)
+          damage: Math.round(p.stats.attack * 0.62 * dmgScale)
         });
         game.effects.push({ type: 'ring', x: rx, y: ry, radius: 14, maxRadius: rad, color: '#52b788', life: 0.34, maxLife: 0.34 });
         game.spawnParticles(rx, ry, '#52b788', 16);
         game.addFloatText(rx, ry - 26, '🌿 ROOT BURST!', '#95d5b2', 13);
-        const initDmg = Math.round(p.stats.attack * 1.95 * dmgScale);
+        const initDmg = Math.round(p.stats.attack * 1.90 * dmgScale);
         for (const e of game.enemies) {
           if (e.dead) continue;
           if (Math.hypot(e.x - rx, e.y - ry) <= rad + e.radius) {
@@ -965,7 +967,7 @@ EC.Entities = (function () {
           life: 9.0,
           maxLife: 9.0,
           tickCd: 0.05,
-          damage: Math.round(p.stats.attack * 0.59 * dmgScale)
+          damage: Math.round(p.stats.attack * 0.55 * dmgScale)
         });
         game.effects.push({ type: 'ring', x: sx, y: sy, radius: 12, maxRadius: rad, color: '#adb5bd', life: 0.28, maxLife: 0.28 });
         game.spawnParticles(sx, sy, '#e9ecef', 14);
@@ -1030,10 +1032,10 @@ EC.Entities = (function () {
       y: finalY,
       hp: overclocked ? 120 : 90,
       maxHp: overclocked ? 120 : 90,
-      damage: Math.round(p.stats.attack * (overclocked ? 0.85 : 0.69) * p.stats.skillDmg),
+      damage: Math.round(p.stats.attack * (overclocked ? 0.78 : 0.63) * p.stats.skillDmg),
       range: overclocked ? 335 : 315,
       fireCd: 0.16,
-      fireInterval: overclocked ? 0.30 : 0.38,
+      fireInterval: overclocked ? 0.31 : 0.40,
       life: 13.0,
       maxLife: 13.0,
       angle,
@@ -1220,15 +1222,16 @@ EC.Entities = (function () {
     game.addShake(12);
 
     // 1. 🔥 FIRE — VERMILION PHOENIX
+    const healScale = p.scorchTimer > 0 ? 0.60 : 1.0; // Organic Wu Xing: Scorch cuts healing by 40%!
     if (cid === 'fire') {
-      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.12));
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.12 * healScale));
       const rad = 180;
       game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 18, maxRadius: rad, color: '#ff6b35', life: 0.46, maxLife: 0.46 });
       game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 10, maxRadius: rad * 0.7, color: '#ffd166', life: 0.34, maxLife: 0.34 });
       game.spawnParticles(p.x, p.y, '#ff6b35', 26);
       game.spawnParticles(p.x, p.y, '#ffd166', 18);
       game.addFloatText(p.x, p.y - 44, '🔥 LIVING INFERNO!', '#ffd166', 18);
-      const burstDmg = Math.round(p.stats.attack * 2.40 * p.stats.skillDmg);
+      const burstDmg = Math.round(p.stats.attack * 2.35 * p.stats.skillDmg);
       for (const e of game.enemies) {
         if (e.dead) continue;
         const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
@@ -1243,13 +1246,14 @@ EC.Entities = (function () {
 
     // 2. 💧 WATER — ABYSSAL LEVIATHAN
     if (cid === 'water') {
+      p.scorchTimer = 0; // Water R cleanses Scorch!
       p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.16));
       const rad = 200;
       game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 16, maxRadius: rad, color: '#48cae4', life: 0.46, maxLife: 0.46 });
       game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 8, maxRadius: rad * 0.72, color: '#caf0f8', life: 0.34, maxLife: 0.34 });
       game.spawnParticles(p.x, p.y, '#48cae4', 28);
       game.addFloatText(p.x, p.y - 44, '🌊 LIVING TIDE!', '#90e0ef', 18);
-      const burstDmg = Math.round(p.stats.attack * 2.1 * p.stats.skillDmg);
+      const burstDmg = Math.round(p.stats.attack * 1.92 * p.stats.skillDmg);
       for (const e of game.enemies) {
         if (e.dead) continue;
         const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
@@ -1264,14 +1268,14 @@ EC.Entities = (function () {
 
     // 3. 🪨 EARTH — TECTONIC COLOSSUS
     if (cid === 'earth') {
-      p.shield = Math.max(p.shield, Math.round(p.maxHp * 0.36));
+      p.shield = Math.max(p.shield, Math.round(p.maxHp * 0.37));
       p.shieldTimer = Math.max(p.shieldTimer, dur);
       const rad = 225;
       game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 22, maxRadius: rad, color: '#c77dff', life: 0.5, maxLife: 0.5 });
       game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 12, maxRadius: rad * 0.65, color: '#e0aaff', life: 0.38, maxLife: 0.38 });
       game.spawnParticles(p.x, p.y, '#c77dff', 32);
       game.addFloatText(p.x, p.y - 44, '⛰️ TECTONIC COLOSSUS!', '#e0aaff', 18);
-      const burstDmg = Math.round(p.stats.attack * 2.25 * p.stats.skillDmg);
+      const burstDmg = Math.round(p.stats.attack * 2.32 * p.stats.skillDmg);
       for (const e of game.enemies) {
         if (e.dead) continue;
         const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
@@ -1287,7 +1291,7 @@ EC.Entities = (function () {
 
     // 4. 🌿 WOOD — BRIAR TREANT
     if (cid === 'wood') {
-      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.34));
+      p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.22 * healScale));
       const rad = 165;
       game.effects.push({ type: 'ring', x: p.x, y: p.y, radius: 14, maxRadius: rad, color: '#52b788', life: 0.46, maxLife: 0.46 });
       game.spawnParticles(p.x, p.y, '#95d5b2', 26);
@@ -1298,20 +1302,20 @@ EC.Entities = (function () {
           const rdur = e.isBoss ? 1.2 : 2.1;
           e.rootTimer = Math.max(e.rootTimer || 0, rdur);
           e.rootImmuneTimer = rdur + 2.4;
-          game.damageEnemy(e, Math.round(p.stats.attack * 2.85 * p.stats.skillDmg), { crit: true, label: 'BLOOM ROOT!' });
+          game.damageEnemy(e, Math.round(p.stats.attack * 2.30 * p.stats.skillDmg), { crit: true, label: 'BLOOM ROOT!' });
         }
       }
       return true;
     }
 
     // 5. ⚙️ IRON — SIEGE AUTOMATON
-    p.shield = Math.max(p.shield, Math.round(p.maxHp * 0.40));
+    p.shield = Math.max(p.shield, Math.round(p.maxHp * 0.35));
     p.shieldTimer = Math.max(p.shieldTimer, dur);
     for (const t of game.turrets) {
       if (t.team === 'player') {
         t.overclocked = true;
-        t.fireInterval = 0.30;
-        t.damage = Math.round(p.stats.attack * 0.85 * p.stats.skillDmg);
+        t.fireInterval = 0.31;
+        t.damage = Math.round(p.stats.attack * 0.78 * p.stats.skillDmg);
         t.life = Math.max(t.life, 10.0);
       }
     }
@@ -1439,10 +1443,11 @@ EC.Entities = (function () {
 
     // Compute total Damage Reduction (base + Sanctuary Canopy + Iron Armor + Elemental Form!)
     let totalDR = p.stats.dmgReduce;
-    if (p.inSanctuary) totalDR += 0.42;
-    if (p.armorBuffTimer > 0) totalDR += 0.23;
-    if (transformed && cid === 'earth') totalDR += 0.20;
-    if (transformed && cid === 'iron') totalDR += 0.24;
+    if (p.inSanctuary) totalDR += 0.33;
+    if (p.armorBuffTimer > 0) totalDR += 0.22;
+    if (transformed && cid === 'earth') totalDR += 0.21;
+    if (transformed && cid === 'iron') totalDR += 0.22;
+    if (p.scorchTimer > 0) totalDR *= 0.75; // Organic Wu Xing: Scorch softens DR by 25%!
     totalDR = Math.min(0.75, totalDR);
 
     // Iron Armor thorns pulse when taking close-range hits while armored
@@ -1450,28 +1455,33 @@ EC.Entities = (function () {
       for (const e of game.enemies) {
         if (e.dead) continue;
         if (Math.hypot(e.x - p.x, e.y - p.y) <= 95 + e.radius) {
-          game.damageEnemy(e, Math.round(p.stats.attack * 0.26), { label: 'THORNS' });
+          game.damageEnemy(e, Math.round(p.stats.attack * 0.22), { label: 'THORNS', noReact: true });
         }
       }
     }
 
     let dmg = Math.max(1, Math.round(rawAmount * (1 - totalDR)));
+    const isFireDuelist = game.mode === 'duel' && game.activeBoss && game.activeBoss.isElementalDuelist && game.activeBoss.classId === 'fire';
 
     if (p.shield > 0) {
-      const absorbed = Math.min(p.shield, dmg);
+      const shieldHit = isFireDuelist ? Math.round(dmg * 1.65) : dmg;
+      const absorbed = Math.min(p.shield, shieldHit);
       p.shield -= absorbed;
-      dmg -= absorbed;
-      game.spawnParticles(p.x, p.y, '#ffd166', 6);
+      dmg = isFireDuelist ? Math.max(0, Math.round((shieldHit - absorbed) / 1.65)) : Math.max(0, dmg - absorbed);
+      game.spawnParticles(p.x, p.y, isFireDuelist ? '#ff6b35' : '#ffd166', 6);
       if (dmg <= 0) {
         EC.Audio.play('hit');
-        game.addFloatText(p.x, p.y - 24, 'ARMORED', '#ffd166', 12);
+        game.addFloatText(p.x, p.y - 24, isFireDuelist ? '🔥 MELTING SHIELD!' : 'ARMORED', isFireDuelist ? '#ff9f1c' : '#ffd166', 12);
         return false;
       }
     }
 
     p.hp -= dmg;
     p.hitFlash = 0.16;
-    p.invulnTimer = 0.28;
+    p.invulnTimer = game.mode === 'duel' ? 0.08 : 0.28;
+    if (game.mode === 'duel' && game.activeBoss && game.activeBoss.isElementalDuelist && game.activeBoss.transformTimer <= 0) {
+      game.activeBoss.surge = Math.min(100, (game.activeBoss.surge || 0) + 7);
+    }
     EC.Audio.play('hurt');
     game.addShake(6);
     game.spawnParticles(p.x, p.y, '#e63946', 8);
