@@ -15,6 +15,7 @@ EC.UI = (function () {
   let duelFormat = '1v1';
   let duelAlly3 = null;
   let duelEnemy3 = null;
+  let duelNoTeammates5 = false;
   let minimapCanvas = null;
   let minimapCtx = null;
   let minimapTick = 0;
@@ -246,7 +247,7 @@ EC.UI = (function () {
     } else if (game.mode === 'survival') {
       el.hudSector.textContent = 'ENDLESS SURVIVAL';
     } else if (game.mode === 'duel') {
-      const fmt = (game.duel && game.duel.format) ? game.duel.format.toUpperCase() : '1V1';
+      const fmt = (game.duel && (game.duel.matchLabel || game.duel.format)) ? (game.duel.matchLabel || game.duel.format).toUpperCase() : '1V1';
       el.hudSector.textContent = `ELEMENTAL SLASH (${fmt})`;
     } else if (game.mode === 'sector_arena' && game.sectorArena) {
       el.hudSector.textContent = `${game.sectorArena.sector.name} ARENA`;
@@ -353,14 +354,16 @@ EC.UI = (function () {
       el.qcBarWrap.classList.remove('hidden');
       el.qcTimer.textContent = `${m}:${ss}`;
       if (d.teamSize > 1) {
+        const allyTotal = Math.max(1, (d.allyRoster && d.allyRoster.length) || 1);
+        const foeTotal = Math.max(1, (d.enemyRoster && d.enemyRoster.length) || d.teamSize);
         const alliesAlive = (game.player && game.player.hp > 0 ? 1 : 0) + (game.allies ? game.allies.filter(a => !a.dead).length : 0);
         const foesAlive = game.enemies ? game.enemies.filter(e => !e.dead).length : 0;
         const allyIcons = (d.allyStatuses || []).map(st => st.alive ? EC.CLASSES[st.classId].icon : '💀').join('');
         const foeIcons = (d.enemyStatuses || []).map(st => st.alive ? (st.classId ? EC.CLASSES[st.classId].icon : '👑') : '💀').join('');
-        el.qcModeTitle.textContent = `⚔️ ${d.format.toUpperCase()} ${d.boLabel} • R${d.round}/${d.maxRounds} • YOU ${d.playerWins}–${d.rivalWins} FOE [${dCfg.label}]`;
-        el.qcScoreText.textContent = `${allyIcons} (${alliesAlive}/${d.teamSize})  vs  ${foeIcons} (${foesAlive}/${d.teamSize})`;
-        el.qcBarPlayer.style.width = `${(alliesAlive / d.teamSize) * 100}%`;
-        el.qcBarRival.style.width = `${(foesAlive / d.teamSize) * 100}%`;
+        el.qcModeTitle.textContent = `⚔️ ${(d.matchLabel || d.format).toUpperCase()} ${d.boLabel} • R${d.round}/${d.maxRounds} • YOU ${d.playerWins}–${d.rivalWins} FOE [${dCfg.label}]`;
+        el.qcScoreText.textContent = `${allyIcons} (${alliesAlive}/${allyTotal})  vs  ${foeIcons} (${foesAlive}/${foeTotal})`;
+        el.qcBarPlayer.style.width = `${(alliesAlive / allyTotal) * 100}%`;
+        el.qcBarRival.style.width = `${(foesAlive / foeTotal) * 100}%`;
       } else {
         const shortName = d.champion.name.replace(/^[^\w]+/, '').split(' ')[0].toUpperCase();
         el.qcModeTitle.textContent = `⚔️ 1V1 ${d.boLabel || 'BO3'} • R${d.round}/${d.maxRounds} • YOU ${d.playerWins}–${d.rivalWins} ${shortName} [${dCfg.label}]`;
@@ -1609,13 +1612,13 @@ EC.UI = (function () {
     }
 
     function ensure3v3Rosters(myLead) {
-      if (!Array.isArray(duelAlly3) || duelAlly3.length !== 3 || duelAlly3[0] !== myLead) {
-        const prevOthers = Array.isArray(duelAlly3) ? duelAlly3.filter(c => c !== myLead && EC.CLASSES[c]) : [];
-        duelAlly3 = [myLead, ...prevOthers].slice(0, 3);
-        if (duelAlly3.length < 3) {
-          const fill = EC.Duel.buildDistinctRoster(myLead, 3, prevOthers.length === 0);
-          for (const c of fill) if (!duelAlly3.includes(c) && duelAlly3.length < 3) duelAlly3.push(c);
-        }
+      if (!Array.isArray(duelAlly3)) {
+        duelAlly3 = EC.Duel.buildDistinctRoster(myLead, 3, true);
+      } else if (duelAlly3.length === 0 || duelAlly3[0] !== myLead) {
+        // Keep chosen ally count (0, 1, or 2 teammates) while updating the player's lead element
+        const prevCount = Math.max(1, Math.min(3, duelAlly3.length));
+        const prevOthers = duelAlly3.filter(c => c !== myLead && EC.CLASSES[c]);
+        duelAlly3 = [myLead, ...prevOthers].slice(0, prevCount);
       }
       if (!Array.isArray(duelEnemy3) || duelEnemy3.length !== 3) {
         const randLead = EC.CLASS_ORDER[Math.floor(Math.random() * EC.CLASS_ORDER.length)];
@@ -1688,6 +1691,8 @@ EC.UI = (function () {
           </div>
         `;
       } else if (duelFormat === '3v3') {
+        const isSolo3 = duelAlly3.length === 1;
+        const matchTag3 = `${duelAlly3.length}V3`;
         const allyPickHtml = EC.CLASS_ORDER.map(cid => {
           const c = EC.CLASSES[cid];
           const isLead = cid === s.classId;
@@ -1695,7 +1700,7 @@ EC.UI = (function () {
           return `<button type="button" class="class-mini-btn ${picked ? 'selected' : ''}" data-ally3="${cid}" style="--cls-col:${isLead ? '#ffd166' : '#4cc9f0'};${isLead ? 'opacity:0.95' : ''}">
             <span class="cm-ico">${c.icon}</span>
             <span class="cm-name">${c.element}</span>
-            <span class="cm-role">${isLead ? 'YOU' : (picked ? 'ALLY' : 'PICK')}</span>
+            <span class="cm-role">${isLead ? 'YOU' : (picked ? 'ALLY ✓' : 'OFF')}</span>
           </button>`;
         }).join('');
         const enemyPickHtml = EC.CLASS_ORDER.map(cid => {
@@ -1708,31 +1713,51 @@ EC.UI = (function () {
           </button>`;
         }).join('');
         modeBodyHtml = `
-          <div class="section-heading" style="margin-top:0">4. YOUR 3V3 SQUAD (${duelAlly3.map(c => EC.CLASSES[c].icon).join(' ')} — CLICK 2 ALLIES TO CUSTOMIZE)</div>
+          <div class="section-heading" style="margin-top:0">4. YOUR SQUAD (${duelAlly3.map(c => EC.CLASSES[c].icon).join(' ')} • ${duelAlly3.length}/3 — CLICK ALLIES TO TOGGLE ON/OFF)</div>
           <div class="class-mini-grid" style="margin-bottom:8px">${allyPickHtml}</div>
-          <div class="section-heading" style="margin-top:0">5. ENEMY 3V3 SQUAD (${duelEnemy3.map(c => EC.CLASSES[c].icon).join(' ')} — CLICK 3 FOES TO CUSTOMIZE)</div>
+          <div class="section-heading" style="margin-top:0">5. ENEMY SQUAD (${duelEnemy3.map(c => EC.CLASSES[c].icon).join(' ')} — CLICK 3 FOES TO CUSTOMIZE)</div>
           <div class="class-mini-grid" style="margin-bottom:10px">${enemyPickHtml}</div>
-          <div class="class-mini-desc" style="margin-bottom:12px;color:#90e0ef">🛡️ <b>BO5 Squad Clash (First to 3):</b> Team synergy active! If KO'd, you automatically swap into a surviving teammate.</div>
+          <div class="class-mini-desc" style="margin-bottom:12px;color:${isSolo3 ? '#ffd166' : '#90e0ef'}">${isSolo3
+            ? '🧍 <b>1V3 SOLO CHALLENGE (BO5):</b> No teammates — fight all 3 enemy wardens alone for +35% bonus rewards!'
+            : `🛡️ <b>${matchTag3} BO5 Squad Clash (First to 3):</b> Team synergy active! If KO'd, you swap into a surviving teammate.`}</div>
           <div class="summary-actions">
-            <button class="btn-duel" id="btnStartTeamSlash">🛡️ START 3V3 CLASH (BO5)</button>
-            <button class="btn-primary" id="btnShuffle3v3">🎲 SHUFFLE SQUADS</button>
+            <button class="btn-duel" id="btnStartTeamSlash">${isSolo3 ? '🧍 START 1V3 SOLO (BO5)' : `🛡️ START ${matchTag3} CLASH (BO5)`}</button>
+            <button class="btn-primary" id="btnToggleSolo3">${isSolo3 ? '👥 ADD 2 ALLIES' : '🧍 NO TEAMMATES'}</button>
+            <button class="btn-secondary" id="btnShuffle3v3">🎲 SHUFFLE</button>
             <button class="btn-secondary" id="btnCloseDuelPicker">BACK</button>
           </div>
         `;
       } else {
         const fullOrder = EC.Duel.buildDistinctRoster(s.classId, 5, false);
-        const lineupStr = fullOrder.map((c, idx) => `${EC.CLASSES[c].icon} ${EC.CLASSES[c].element}${idx === 0 ? ' (YOU)' : ''}`).join(' • ');
+        const lineupStr = duelNoTeammates5
+          ? `${myCls.icon} ${myCls.element} (SOLO — NO TEAMMATES)`
+          : fullOrder.map((c, idx) => `${EC.CLASSES[c].icon} ${EC.CLASSES[c].element}${idx === 0 ? ' (YOU)' : ''}`).join(' • ');
         modeBodyHtml = `
+          <div class="section-heading" style="margin-top:0">4. TEAMMATES (${duelNoTeammates5 ? 'SOLO 1V5 CHALLENGE' : 'FULL 5V5 SQUAD'})</div>
+          <div class="class-mini-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:10px">
+            <button type="button" class="class-mini-btn ${!duelNoTeammates5 ? 'selected' : ''}" data-solo5="0" style="--cls-col:#4cc9f0">
+              <span class="cm-ico">🌟</span>
+              <span class="cm-name">FULL 5V5 TEAM</span>
+              <span class="cm-role">4 AI Allies + Swap</span>
+            </button>
+            <button type="button" class="class-mini-btn ${duelNoTeammates5 ? 'selected' : ''}" data-solo5="1" style="--cls-col:#ffd166">
+              <span class="cm-ico">🧍</span>
+              <span class="cm-name">NO TEAMMATES</span>
+              <span class="cm-role">1v5 Solo (+35% Loot)</span>
+            </button>
+          </div>
           <div class="class-mini-desc" style="margin-bottom:10px;color:#ffd166">
-            🌟 <b>5V5 FULL ELEMENTS (BO7 — FIRST TO 4 WINS)</b><br/>
-            <b>YOUR TEAM:</b> ${lineupStr}<br/>
+            <b>${duelNoTeammates5 ? '🧍 1V5 SOLO CHALLENGE' : '🌟 5V5 FULL ELEMENTS'} (BO7 — FIRST TO 4 WINS)</b><br/>
+            <b>YOUR SIDE:</b> ${lineupStr}<br/>
             <b>ENEMY TEAM:</b> 🔥 Fire • 💧 Water • ⛰️ Earth • 🌿 Wood • ⚙️ Iron
           </div>
           <div class="class-mini-desc" style="margin-bottom:14px;color:#b7e4c7">
-            All 5 Wu Xing elements clash at once in a grand colosseum! Wood Canopy heals allies, Earth Walls shield your team, Fire Scorch melts enemy sustain—and if you fall, you instantly tag-swap into a surviving teammate.
+            ${duelNoTeammates5
+              ? 'Ultimate gauntlet: face all 5 Wu Xing wardens completely alone with zero AI teammates (+35% reward bonus).'
+              : 'All 5 Wu Xing elements clash at once! Wood Canopy heals allies, Earth Walls shield your team, Fire Scorch melts enemy sustain—and if you fall, you instantly tag-swap into a surviving teammate.'}
           </div>
           <div class="summary-actions">
-            <button class="btn-duel" id="btnStartTeamSlash">🌟 START 5V5 FULL ELEMENTS (BO7)</button>
+            <button class="btn-duel" id="btnStartTeamSlash">${duelNoTeammates5 ? '🧍 START 1V5 SOLO (BO7)' : '🌟 START 5V5 FULL ELEMENTS (BO7)'}</button>
             <button class="btn-secondary" id="btnCloseDuelPicker">BACK</button>
           </div>
         `;
@@ -1778,19 +1803,37 @@ EC.UI = (function () {
       el.summaryContent.querySelectorAll('[data-ally3]').forEach(btn => {
         btn.onclick = () => {
           const cid = btn.dataset.ally3;
-          if (cid === s.classId) return; // Lead element always stays on your squad
+          if (cid === s.classId) return; // Lead element always stays on your side
           EC.Audio.play('ui');
           if (duelAlly3.includes(cid)) {
-            // Swap out for an unpicked distinct element so team always stays 3 distinct elements
-            const alt = EC.CLASS_ORDER.find(c => !duelAlly3.includes(c));
-            if (alt) duelAlly3 = duelAlly3.map(c => (c === cid ? alt : c));
+            // Toggle OFF so you can run 2v3 or 1v3 (no teammates)!
+            duelAlly3 = duelAlly3.filter(c => c !== cid);
+          } else if (duelAlly3.length < 3) {
+            duelAlly3 = [...duelAlly3, cid];
           } else {
-            // Replace the 2nd ally slot (rotate slots 1 and 2)
+            // Already at 3 -> rotate oldest AI ally out
             duelAlly3 = [s.classId, duelAlly3[2], cid];
           }
           renderDuelPicker();
         };
       });
+      el.summaryContent.querySelectorAll('[data-solo5]').forEach(btn => {
+        btn.onclick = () => {
+          EC.Audio.play('ui');
+          duelNoTeammates5 = btn.dataset.solo5 === '1';
+          renderDuelPicker();
+        };
+      });
+      const btnSolo3 = $('btnToggleSolo3');
+      if (btnSolo3) {
+        btnSolo3.onclick = () => {
+          EC.Audio.play('ui');
+          duelAlly3 = duelAlly3.length === 1
+            ? EC.Duel.buildDistinctRoster(s.classId, 3, true)
+            : [s.classId];
+          renderDuelPicker();
+        };
+      }
       el.summaryContent.querySelectorAll('[data-enemy3]').forEach(btn => {
         btn.onclick = () => {
           const cid = btn.dataset.enemy3;
@@ -1836,13 +1879,15 @@ EC.UI = (function () {
             game.startDuel({
               format: '5v5',
               difficulty: duelDifficulty,
-              allyRoster: EC.Duel.buildDistinctRoster(s.classId, 5, false),
+              noTeammates: duelNoTeammates5,
+              allyRoster: duelNoTeammates5 ? [s.classId] : EC.Duel.buildDistinctRoster(s.classId, 5, false),
               enemyRoster: EC.CLASS_ORDER.slice()
             });
           } else {
             game.startDuel({
               format: '3v3',
               difficulty: duelDifficulty,
+              noTeammates: duelAlly3.length === 1,
               allyRoster: duelAlly3.slice(),
               enemyRoster: duelEnemy3.slice()
             });
@@ -1902,7 +1947,7 @@ EC.UI = (function () {
 
     const diffKey = info.difficulty || duelDifficulty || 'normal';
     const diffCfg = (EC.Duel && EC.Duel.DIFFICULTIES && EC.Duel.DIFFICULTIES[diffKey]) || { label: 'NORMAL' };
-    const fmtLabel = (info.format || '1v1').toUpperCase();
+    const fmtLabel = (info.matchLabel || info.format || '1v1').toUpperCase();
     const boLabel = info.boLabel || 'BO3';
     const isTeam = (info.teamSize || 1) > 1;
     const matchTitle = isTeam

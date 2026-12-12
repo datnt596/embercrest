@@ -547,18 +547,18 @@ EC.Duel = (function () {
     if (size === 1) return [{ dx: sideSign * 210, dy: 0 }];
     if (size === 3) {
       return [
-        { dx: sideSign * 255, dy: 0 },
-        { dx: sideSign * 315, dy: -115 },
-        { dx: sideSign * 315, dy: 115 }
+        { dx: sideSign * 290, dy: 0 },
+        { dx: sideSign * 355, dy: -135 },
+        { dx: sideSign * 355, dy: 135 }
       ];
     }
-    // 5v5 V-formation with clear breathing room
+    // 5v5 V-formation with generous breathing room
     return [
-      { dx: sideSign * 320, dy: 0 },
-      { dx: sideSign * 375, dy: -110 },
-      { dx: sideSign * 375, dy: 110 },
-      { dx: sideSign * 430, dy: -220 },
-      { dx: sideSign * 430, dy: 220 }
+      { dx: sideSign * 370, dy: 0 },
+      { dx: sideSign * 435, dy: -130 },
+      { dx: sideSign * 435, dy: 130 },
+      { dx: sideSign * 500, dy: -260 },
+      { dx: sideSign * 500, dy: 260 }
     ];
   }
 
@@ -599,39 +599,52 @@ EC.Duel = (function () {
       }
       allyRoster = [myLead];
     } else if (fmt.teamSize === 5) {
-      allyRoster = buildDistinctRoster(myLead, 5, false);
+      allyRoster = opts.noTeammates
+        ? [myLead]
+        : (Array.isArray(opts.allyRoster) && opts.allyRoster.length > 0
+          ? [myLead, ...opts.allyRoster.filter(c => c !== myLead && EC.CLASSES[c])].slice(0, 5)
+          : buildDistinctRoster(myLead, 5, false));
       enemyRoster = sanitizeRoster(opts.enemyRoster, 5, 'fire');
+      const mLbl = `${allyRoster.length}v5`;
       ch = {
         id: 'team_5v5',
         isElemental: true,
         isTeam: true,
         name: '🌟 FULL ELEMENTS SQUAD',
-        title: '5v5 ELEMENTAL SLASH • BO7',
+        title: `${mLbl.toUpperCase()} ELEMENTAL SLASH • BO7`,
         color: '#e63946'
       };
     } else {
-      // 3v3 Squad Clash: auto-picked distinct elements or user-customized rosters
-      allyRoster = sanitizeRoster(
-        opts.allyRoster && opts.allyRoster.length ? [myLead, ...opts.allyRoster.filter(c => c !== myLead)] : buildDistinctRoster(myLead, 3, true),
-        3,
-        myLead
-      );
+      // 3v3 Squad Clash: supports 0, 1, or 2 AI teammates (1v3 / 2v3 / 3v3)
+      if (opts.noTeammates) {
+        allyRoster = [myLead];
+      } else if (Array.isArray(opts.allyRoster) && opts.allyRoster.length > 0) {
+        const picked = [myLead];
+        for (const c of opts.allyRoster) {
+          if (EC.CLASSES[c] && !picked.includes(c) && picked.length < 3) picked.push(c);
+        }
+        allyRoster = picked;
+      } else {
+        allyRoster = buildDistinctRoster(myLead, 3, true);
+      }
       enemyRoster = sanitizeRoster(
         opts.enemyRoster && opts.enemyRoster.length ? opts.enemyRoster : buildDistinctRoster(EC.CLASS_ORDER[Math.floor(Math.random() * EC.CLASS_ORDER.length)], 3, true),
         3,
         'fire'
       );
       const enemyIcons = enemyRoster.map(c => EC.CLASSES[c].icon).join('');
+      const mLbl = `${allyRoster.length}v3`;
       ch = {
         id: 'team_3v3',
         isElemental: true,
         isTeam: true,
         name: `${enemyIcons} ENEMY SQUAD`,
-        title: '3v3 ELEMENTAL SLASH • BO5',
+        title: `${mLbl.toUpperCase()} ELEMENTAL SLASH • BO5`,
         color: '#4cc9f0'
       };
     }
 
+    const matchLabel = `${allyRoster.length}v${enemyRoster.length || fmt.teamSize}`;
     const world = EC.World.createDuelWorld(fmt.teamSize);
     game.world = world;
     game.mode = 'duel';
@@ -641,6 +654,7 @@ EC.Duel = (function () {
 
     game.duel = {
       format: formatId,
+      matchLabel,
       teamSize: fmt.teamSize,
       boLabel: fmt.boLabel,
       championId: pickId,
@@ -671,6 +685,7 @@ EC.Duel = (function () {
         format: formatId,
         difficulty: diffId,
         championId: pickId,
+        noTeammates: allyRoster.length === 1 && fmt.teamSize > 1,
         allyRoster: allyRoster.slice(),
         enemyRoster: enemyRoster.slice()
       }
@@ -718,8 +733,8 @@ EC.Duel = (function () {
 
     d.allyStatuses = [{ classId: leadCid, alive: true, isPlayer: true }];
 
-    // 2. Spawn AI Allied Elemental Wardens (for 3v3 / 5v5)
-    for (let i = 1; i < d.teamSize; i++) {
+    // 2. Spawn AI Allied Elemental Wardens (0 if Solo / No Teammates, up to teamSize - 1)
+    for (let i = 1; i < d.allyRoster.length; i++) {
       const acid = d.allyRoster[i];
       const pos = allyPos[i] || allyPos[0];
       const ally = EC.AI.createEnemy('elemental_duelist', cx + pos.dx, cy + pos.dy, 3, {
@@ -753,7 +768,7 @@ EC.Duel = (function () {
       d.enemyStatuses.push({ classId: null, icon: '👑', alive: true, unitId: boss.id });
       game.effects.push({ type: 'ring', x: boss.x, y: boss.y, radius: 10, maxRadius: 68, color: ch.color, life: 0.4, maxLife: 0.4 });
     } else {
-      for (let i = 0; i < d.teamSize; i++) {
+      for (let i = 0; i < d.enemyRoster.length; i++) {
         const ecid = d.enemyRoster[i] || 'fire';
         const pos = enemyPos[i] || enemyPos[0];
         const foe = EC.AI.createEnemy('elemental_duelist', cx + pos.dx, cy + pos.dy, 3, {
@@ -791,7 +806,7 @@ EC.Duel = (function () {
     const sub = d.teamSize > 1
       ? `${d.allyRoster.map(c => EC.CLASSES[c].icon).join(' ')}  VS  ${d.enemyRoster.map(c => EC.CLASSES[c].icon).join(' ')} • ${d.boLabel}`
       : `VS ${ch.name.toUpperCase()} (${ch.title})`;
-    game.showBanner(`⚔️ ROUND ${d.round}/${d.maxRounds} — ${d.format.toUpperCase()} [${diffCfg.label}]`, sub, ch.color);
+    game.showBanner(`⚔️ ROUND ${d.round}/${d.maxRounds} — ${(d.matchLabel || d.format).toUpperCase()} [${diffCfg.label}]`, sub, ch.color);
   }
 
   function update(game, dt) {
@@ -1016,7 +1031,8 @@ EC.Duel = (function () {
     const fmt = FORMATS[d.format] || FORMATS['1v1'];
     const sec = EC.SECTORS.find(s => s.championId === d.championId);
     const tier = sec ? sec.tier : 3;
-    const mult = (won ? 1.0 : 0.5) * (fmt.rewardMult || 1.0);
+    const soloBonus = (d.allyRoster.length === 1 && d.teamSize > 1) ? 1.35 : 1.0;
+    const mult = (won ? 1.0 : 0.5) * (fmt.rewardMult || 1.0) * soloBonus;
     const reward = {
       wood: Math.round((30 + tier * 12) * mult),
       iron: Math.round((28 + tier * 14) * mult),
@@ -1036,6 +1052,7 @@ EC.Duel = (function () {
     EC.UI.showDuelSummary(game, {
       won,
       format: d.format,
+      matchLabel: d.matchLabel || d.format,
       boLabel: d.boLabel,
       teamSize: d.teamSize,
       champion: d.champion,

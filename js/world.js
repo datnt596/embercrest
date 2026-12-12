@@ -620,11 +620,11 @@ EC.World = (function () {
     });
   }
 
-  // Elemental Slash Colosseum (scales cleanly: 1v1 = 34x24, 3v3 = 46x32, 5v5 = 58x40)
+  // Elemental Slash Colosseum (scales cleanly: 1v1 = 34x24, 3v3 = 54x38, 5v5 = 68x48)
   function createDuelWorld(teamSize = 1) {
     const size = teamSize >= 5 ? 5 : (teamSize >= 3 ? 3 : 1);
-    const W = size === 5 ? 58 : (size === 3 ? 46 : 34);
-    const H = size === 5 ? 40 : (size === 3 ? 32 : 24);
+    const W = size === 5 ? 68 : (size === 3 ? 54 : 34);
+    const H = size === 5 ? 48 : (size === 3 ? 38 : 24);
     const T = EC.TILE_SIZE;
     const tiles = new Uint8Array(W * H);
     const variants = new Uint8Array(W * H);
@@ -639,7 +639,7 @@ EC.World = (function () {
       return tiles[ty * W + tx];
     };
 
-    const ringRad = size === 5 ? 11.2 : (size === 3 ? 8.8 : 6.8);
+    const ringRad = size === 5 ? 13.0 : (size === 3 ? 10.2 : 6.8);
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         variants[y * W + x] = Math.floor(rng() * 10);
@@ -648,7 +648,7 @@ EC.World = (function () {
         } else {
           const dCenter = dist(x, y, W / 2, H / 2);
           if (dCenter < ringRad) setTile(x, y, EC.TILES.ARENA_FLOOR);
-          else if (Math.abs(y - H / 2) <= (size > 1 ? 1.8 : 1.2)) setTile(x, y, EC.TILES.PATH);
+          else if (Math.abs(y - H / 2) <= (size > 1 ? 2.0 : 1.2)) setTile(x, y, EC.TILES.PATH);
           else setTile(x, y, EC.TILES.BASTION_FLOOR);
         }
       }
@@ -660,15 +660,15 @@ EC.World = (function () {
       pillars.push([16, 6], [17, 6], [16, 17], [17, 17]);
     } else if (size === 3) {
       pillars.push(
-        [15, 9], [16, 9], [29, 9], [30, 9],
-        [15, 22], [16, 22], [29, 22], [30, 22]
+        [17, 11], [18, 11], [35, 11], [36, 11],
+        [17, 26], [18, 26], [35, 26], [36, 26]
       );
     } else {
       pillars.push(
-        [18, 10], [19, 10], [18, 11],
-        [38, 10], [39, 10], [39, 11],
-        [18, 28], [18, 29], [19, 29],
-        [39, 28], [38, 29], [39, 29]
+        [21, 12], [22, 12], [21, 13],
+        [45, 12], [46, 12], [46, 13],
+        [21, 34], [21, 35], [22, 35],
+        [46, 34], [45, 35], [46, 35]
       );
     }
     for (const [px, py] of pillars) setTile(px, py, EC.TILES.WALL_STONE);
